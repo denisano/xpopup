@@ -140,6 +140,15 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   --xpopup_border-radius: 0px !important;
 }
 
+/* sizeMode: 'screen' — окно на весь экран.
+   Обнуляем переменные скина, чтобы у бокса не было вертикальных отступов,
+   а у контейнера, шапки и подвала — скруглений. Специфичность селектора
+   выше, чем у правил скинов, поэтому !important не нужен. */
+.b-xpopup__box.b-xpopup_screen_true {
+  --xpopup_border-radius: 0;
+  --xpopup__box_padding: 0;
+}
+
 .b-xpopup__content-container {
   position: relative;
   top: 0;
