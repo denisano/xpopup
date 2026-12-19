@@ -1063,6 +1063,10 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
       Масштаб и панорамирование делаются через transform самой картинки,
       размеры бокса и layout не меняются (нет пересчёта окна и дёрганья).
    ============================================================ */
+/* Зум отключён (imageZoomTrigger: 'none' или imageZoomScale <= 1) */
+.b-xpopup-option_zoom_disabled .b-xpopup-image__img {
+  cursor: default;
+}
 .b-xpopup-option_zoomed_true .b-xpopup-image__img {
   cursor: zoom-out;
   will-change: transform;

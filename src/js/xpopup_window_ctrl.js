@@ -542,11 +542,50 @@
     // ===================================================================
 
     /**
+     * Режим запуска зума из опции imageZoomTrigger.
+     * 'click' (по умолчанию) — одиночный клик/тап,
+     * 'dblclick' — двойной клик/тап,
+     * 'none' — зум полностью отключён (кнопка-лупа тоже скрывается).
+     * Дополнительно принимаем числовые алиасы: 1, 2, false/0.
+     */
+    _getImageZoomTrigger(winData) {
+      const opts = (winData && winData.opts) || {};
+      const raw = opts.imageZoomTrigger;
+      const value =
+        typeof raw === "string" ? raw.trim().toLowerCase() : raw;
+
+      if (
+        value === "none" ||
+        value === "off" ||
+        value === "false" ||
+        value === false ||
+        value === 0 ||
+        value === "0"
+      ) {
+        return "none";
+      }
+      if (
+        value === "dblclick" ||
+        value === "double" ||
+        value === "dbl" ||
+        value === 2 ||
+        value === "2"
+      ) {
+        return "dblclick";
+      }
+      // Неизвестное значение — безопасный режим по умолчанию
+      return "click";
+    }
+
+    /**
      * Кратность зума из опций окна.
      * false, 0 или значение <= 1 — зум отключён (возвращает 0).
+     * При imageZoomTrigger: 'none' зум также полностью отключён.
      */
     _getImageZoomScale(winData) {
       const opts = (winData && winData.opts) || {};
+      if (this._getImageZoomTrigger(winData) === "none") return 0;
+
       let value = opts.imageZoomScale;
       if (value === undefined || value === null || value === "") {
         value = 2;
@@ -791,6 +830,7 @@
         suppressDblClickUntil: 0,
         blockSwipeUntil: 0,
         blockClickUntil: 0,
+        suppressClickUntil: 0,
         followRaf: null,
         followTarget: null,
         handlers: null,
@@ -1100,13 +1140,27 @@
           }
         }
 
-        // Тап (для двойного тапа на тач-устройствах)
+        // Тап по тач-устройствам
         if (e.pointerType === "touch" && zoom.pointers.size === 0) {
           if (moved > 10) {
             zoom.lastTapTime = 0;
+            // Свайп/жест: гасим возможный синтетический click,
+            // чтобы он не запустил зум после листания
+            zoom.suppressClickUntil = Date.now() + 400;
             return;
           }
-          handleTap(img, e.clientX, e.clientY);
+
+          const trigger = win._getImageZoomTrigger(st.getCurrentWindow());
+          if (trigger === "click") {
+            // Одиночный тап: зум/сброс зума. Браузерный click после тапа
+            // подавляем, чтобы не переключить зум второй раз.
+            zoom.lastTapTime = 0;
+            zoom.suppressClickUntil = Date.now() + 400;
+            win._zoomToggleAt(el, img, e.clientX, e.clientY);
+          } else if (trigger === "dblclick") {
+            // Двойной тап: нативный dblclick на iOS ненадёжен
+            handleTap(img, e.clientX, e.clientY);
+          }
         }
       }
 
@@ -1116,12 +1170,50 @@
         scheduleFollow({ x: 0, y: 0 });
       }
 
-      // После перетаскивания/пинча гасим случайный click
-      // (например, чтобы не закрылся попап при closeOnContentClick)
+      // После перетаскивания/пинча или обработанного тапа/свайпа гасим
+      // случайный click (например, чтобы не закрылся попап при
+      // closeOnContentClick или зум не переключился повторно)
       function onClickCapture(e) {
-        if (zoom.blockClickUntil && Date.now() < zoom.blockClickUntil) {
+        const now = Date.now();
+        const img =
+          e.target && e.target.closest
+            ? e.target.closest(".b-xpopup-image__img")
+            : null;
+
+        if (zoom.blockClickUntil && now < zoom.blockClickUntil) {
           e.preventDefault();
           e.stopPropagation();
+          return;
+        }
+
+        // Синтетический click после touch-тапа/свайпа — только по картинке,
+        // клики по кнопкам управления не задерживаем
+        if (zoom.suppressClickUntil && now < zoom.suppressClickUntil && img) {
+          zoom.suppressClickUntil = 0;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+
+        // Одиночный клик мышью/пером по изображению (режим 'click')
+        if (
+          img &&
+          e.button === 0 &&
+          win._getImageZoomTrigger(st.getCurrentWindow()) === "click"
+        ) {
+          if (!isZoomEnabled()) return;
+
+          // На тач-устройстве тап уже обработан в pointerup
+          if (zoom.lastTouchTime && now - zoom.lastTouchTime < 700) {
+            zoom.suppressClickUntil = 0;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+
+          e.preventDefault();
+          e.stopPropagation();
+          win._zoomToggleAt(el, img, e.clientX, e.clientY);
         }
       }
 
@@ -1153,12 +1245,14 @@
         win._zoomTo(el, img, next, e.clientX, e.clientY);
       }
 
-      // Двойной клик мышью по изображению
+      // Двойной клик мышью по изображению (только в режиме 'dblclick')
       $container.on(
         "dblclick.xpopupZoom",
         ".b-xpopup-image__img",
         function (e) {
           if (!isZoomEnabled()) return;
+          if (win._getImageZoomTrigger(st.getCurrentWindow()) !== "dblclick")
+            return;
           const now = Date.now();
           if (now < zoom.suppressDblClickUntil) return;
           if (now - zoom.lastTouchTime < 700) return; // уже обработано как двойной тап
@@ -2140,6 +2234,18 @@
         el.$boxAndBg
           .removeClass("b-xpopup-option_close_on")
           .addClass("b-xpopup-option_close_off");
+      }
+
+      // Если зум отключён (trigger: 'none' или scale <= 1), не показываем
+      // курсор zoom-in. Класс ставится после replaceClassesByPrefixes,
+      // иначе он будет снят вместе с остальными b-xpopup-option_*.
+      if (winData.opts.type === "image") {
+        el.$box.toggleClass(
+          "b-xpopup-option_zoom_disabled",
+          win._getImageZoomScale(winData) <= 1,
+        );
+      } else {
+        el.$box.removeClass("b-xpopup-option_zoom_disabled");
       }
 
       // ===================================================================
@@ -3253,6 +3359,7 @@
             "imageShareAction",
             "imageDownloadAction",
             "imageZoomScale",
+            "imageZoomTrigger",
             "imageZoomAction",
             "modal",
             "preloader",
