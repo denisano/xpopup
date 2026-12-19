@@ -217,11 +217,12 @@
      *   The translated string.
      */
     t(key, args = null, winData = null) {
-      const winDataOpts = winData.opts || this.defaults;
+      const winDataOpts = (winData && winData.opts) || this.defaults;
       const langcode = winDataOpts.lang || "ru";
 
       // Get the dictionary for the language, fallback to Russian
-      const dict = winDataOpts.i18n[langcode] || winDataOpts.i18n["ru"] || {};
+      const i18n = winDataOpts.i18n || this.defaults.i18n || {};
+      const dict = i18n[langcode] || i18n["ru"] || {};
 
       // Translate the key of string if a translation exists
       let translated = dict[key] !== undefined ? dict[key] : key;
@@ -271,7 +272,7 @@
     }
 
     isDebug() {
-      return this.defaults.debug == true;
+      return this.defaults.debug === true;
     }
 
     /**
@@ -314,6 +315,13 @@
           };
         } else {
           const plugin = this.pluginGet(pluginName);
+          if (!plugin) {
+            console.warn(
+              "XPopup.setGlobalSettings: unknown plugin:",
+              pluginName,
+            );
+            return;
+          }
           plugin.defaults = {
             ...plugin.defaults,
             ...pluginSettings,
@@ -395,7 +403,7 @@
 
       //сначала выполним на плагине текущего типа
       const plugin = this.pluginGetContentTypePlugin(curWindowData.type);
-      if (typeof plugin[handlerName] != "undefined") {
+      if (plugin && typeof plugin[handlerName] == "function") {
         if (newWindowData) {
           plugin.newWindowData = newWindowData;
         }
@@ -412,7 +420,7 @@
         if (plugin.pluginType == "content_type") return;
 
         //У плагина нет такого хука
-        if (typeof plugin[handlerName] != "undefined") {
+        if (plugin && typeof plugin[handlerName] == "function") {
           if (newWindowData) {
             plugin.newWindowData = newWindowData;
           }
@@ -457,14 +465,15 @@
     back(options, triggerEl) {
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
-      const el = st.getElements();
 
       if (!winData || !winData.parentId) {
         console.warn("XPopup.back(): Parent window id is empty");
+        return false;
       }
 
       // 1. Сначала открываем родительское окно
       this.open({ id: winData.parentId });
+      return true;
 
       // 2. Затем удаляем текущее окно из стека
       //   st.removeWindowFromBox(winData.id);
@@ -475,6 +484,9 @@
     open(options, triggerEl) {
       const st = this.getStorage();
       const winCtrl = this.getWindowCtrl();
+
+      // Новое открытие отменяет отложенное «закрыть всё»
+      this._closeAllRequested = false;
 
       if (this.defaults.debug)
         console.debug(
@@ -585,35 +597,48 @@
 
       switch (options.objType) {
         case "win":
-          if (options.objCount > 1) {
-            for (let i = 0; i < options.objCount; i++) {
-              this.getWindowCtrl()._close();
-            }
-          } else {
-            this.getWindowCtrl().close();
-          }
-          break;
         case "box":
-          if (options.objCount > 1) {
-            for (let i = 0; i < options.objCount; i++) {
-              this.getWindowCtrl().close(); // закрываем бокс со всеми окнами
-            }
-          } else {
-            this.getWindowCtrl().close();
+          // Закрытие выполняется асинхронно (с учётом анимаций),
+          // поэтому останавливаемся, когда закрывать уже нечего:
+          // close() вернёт false, если бокс уже закрывается.
+          const objCount =
+            options.objCount > 1 ? options.objCount : 1;
+          for (let i = 0; i < objCount; i++) {
+            if (!this.getWindowCtrl().close()) break;
           }
           break;
         default:
-          // Без параметров — закрыть все открытые боксы
-          // Вызываем close() последовательно для каждого бокса,
-          // пока есть хотя бы один открытый
-          let safetyCounter = 0;
-          const maxIterations = 100; // защита от бесконечного цикла
-          while (this.isOpen() && safetyCounter < maxIterations) {
-            this.getWindowCtrl().close();
-            safetyCounter++;
+          // Без параметров — закрыть все открытые боксы.
+          // Текущий бокс закрывается сразу, а после завершения его закрытия
+          // цепочка продолжится (см. _finishClosingCallback в window_ctrl).
+          this.requestCloseAll();
+          if (!this.getWindowCtrl().close()) {
+            this._closeAllRequested = false;
           }
           break;
       }
+    }
+
+    /**
+     * Запрашивает закрытие всех открытых боксов (используется close() без параметров).
+     */
+    requestCloseAll() {
+      this._closeAllRequested = true;
+    }
+
+    /**
+     * Возвращает true, если запрошено закрытие всех боксов,
+     * и сбрасывает флаг, когда открытых боксов больше нет.
+     *
+     * @return {boolean}
+     */
+    isCloseAllRequested() {
+      if (!this._closeAllRequested) return false;
+      if (!this.isOpen()) {
+        this._closeAllRequested = false;
+        return false;
+      }
+      return true;
     }
 
     isOpen() {
@@ -627,7 +652,10 @@
      * @param Array commandsData   [description]
      */
     addEventCommands(eventName, commandsData) {
-      $(document).on(eventName + xpopupApi.EVENT_NS, function () {
+      // Используем собственный namespace, чтобы при повторных рендерах окна
+      // не накапливались дубли обработчиков, и не затирать подписки пользователя.
+      const ns = eventName + ".xpopup_cmds";
+      $(document).off(ns).on(ns, function () {
         if (typeof XSyst != "undefined") {
           XSyst.execCommands(commandsData);
         }
@@ -681,7 +709,6 @@
     }
 
     emit(eventName, data) {
-      const utils = this.getUtils();
       const hook = eventName.replace(/^xpopup_/, "");
 
       this.pluginInvokeAll(hook, data);

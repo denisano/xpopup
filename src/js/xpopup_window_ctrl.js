@@ -7,6 +7,7 @@
   const $window = $(window);
   const $document = $(document);
   let _cachedScrollbarSize = null; //для кэширования размеров scrollbar
+  let _windowSeq = 0; //порядковый номер для генерации уникальных id окон
 
   /**
    * Public functions
@@ -226,7 +227,9 @@
 
       // Вызываем disposeContent для плагина контента
       var plugin = $.xpopup.pluginGetContentTypePlugin(winData.opts.type);
-      plugin.disposeContent(winData, el);
+      if (plugin && typeof plugin.disposeContent == "function") {
+        plugin.disposeContent(winData, el);
+      }
 
       // Удаляем бокс из хранилища
       st.deleteBox();
@@ -547,9 +550,10 @@
 
       data.autoDetectedOptions = this._autodetectOptions(data);
 
-      data.pluginDefaults =
-        $.xpopup.pluginGet("content_type." + data.autoDetectedOptions.type)
-          .defaults || {};
+      const typePlugin = $.xpopup.pluginGet(
+        "content_type." + data.autoDetectedOptions.type,
+      );
+      data.pluginDefaults = (typePlugin && typePlugin.defaults) || {};
 
       data.opts = {
         ...$.xpopup.defaults,
@@ -602,7 +606,13 @@
           "-ck" +
           nKeysChars +
           "-cv" +
-          nValuesChars;
+          nValuesChars +
+          // Порядковый номер обязателен: без него два окна с опциями
+          // одинаковой длины получают одинаковый id, и второе окно
+          // заместит первое в стеке ( parentId становится равным своему id,
+          // ломается кнопка «Назад» и цепочки окон).
+          "-s" +
+          ++_windowSeq;
       }
 
       //Проверим, не является ли данный элемент частью галереи?
@@ -882,6 +892,11 @@
       const schemaRegexp = /^(\/|http:|https:)/; // http:, https:, /
       const inlineContentRegexp = /^#/; // Селектор inline-контента начинается с #
       const javascriptProtocolRegexp = /^javascript:/; // javascript:void(0) и подобное
+      // Относительный путь к файлу: "data/content.php", "./block.html", "../x.html".
+      // Не должен совпадать с css-селекторами (".class", "#id") и HTML-строками
+      // (в них не бывает "слэша без пробелов и угловых скобок").
+      const relativePathRegexp =
+        /^(?:\.\.?\/|[^.\s<>"'][^\s<>"']*\/)[^\s<>"']*$/;
 
       const o = {};
 
@@ -944,6 +959,10 @@
             } else {
               o.type = "ajax";
             }
+          }
+          // Относительный путь к файлу ("data/content.php", "./x.html")
+          else if (relativePathRegexp.test(o.content)) {
+            o.type = "ajax";
           }
           // Всё остальное считаем inline
           else {
@@ -1017,6 +1036,22 @@
         const plugin = $.xpopup.pluginGetContentTypePlugin(
           newWinData.opts.type,
         );
+        if (!plugin || typeof plugin.fetchAndBuildContent != "function") {
+          console.warn(
+            "XPopup: unknown content type:",
+            newWinData.opts.type,
+          );
+          win.setWindowStatus(
+            "error",
+            xpopupApi.t(
+              "Msg__Incorrect_data_to_open_the_window",
+              null,
+              newWinData,
+            ),
+          );
+          win._renderContent();
+          return;
+        }
         plugin.fetchAndBuildContent(
           function (winData, beforeRenderCallback) {
             if (beforeRenderCallback) beforeRenderCallback(winData);
@@ -1205,7 +1240,9 @@
           const plugin = $.xpopup.pluginGetContentTypePlugin(
             oldWinData.opts.type,
           );
-          plugin.disposeContent(oldWinData, el);
+          if (plugin && typeof plugin.disposeContent == "function") {
+            plugin.disposeContent(oldWinData, el);
+          }
           // Сбрасываем кэш размеров при смене контента
           delete oldWinData._cachedContentSize;
           delete oldWinData._isFixedSize;
@@ -1565,6 +1602,14 @@
         return false;
       }
 
+      // Бокс уже закрывается или закрыт — повторный вызов ничего не делает.
+      // Иначе события и анимации продублируются (например, при повторных
+      // вызовах close() до завершения анимации).
+      const boxData = st.getBox();
+      if (boxData.status === "closing" || boxData.status === "closed") {
+        return false;
+      }
+
       $.xpopup.emit($.xpopup.EVENT_BOX_CLOSE_BEFORE);
 
       const boxAnimPromise = win._updateBoxAnimation("box-close");
@@ -1650,8 +1695,16 @@
           $document.add($window).off($.xpopup.EVENT_NS);
           $.xpopup.emit($.xpopup.EVENT_POPUP_CLOSED);
         }
-        win._removeBoxElements(winData);
+        // Статус нужно снять ДО удаления бокса: после deleteBox() активным
+        // становится другой бокс, и статус "closed" упал бы не на то окно.
         win.setWindowStatus("closed");
+        win._removeBoxElements(winData);
+
+        // Закрытие всех боксов (close() без параметров) продолжаем
+        // после завершения анимации текущего бокса.
+        if (xpopupApi.isCloseAllRequested()) {
+          win.close();
+        }
       };
 
       // ===================================================================
@@ -1675,6 +1728,9 @@
         // Нет анимаций — закрываем мгновенно
         _finishClosingCallback();
       }
+
+      // true — закрытие начато (или выполнено), false — закрывать нечего
+      return true;
     }
 
     _updateBoxSize() {
@@ -1808,8 +1864,11 @@
         return null;
       }
 
-      // Словарь ключевых кадров (keyframes) для каждого эффекта
-      const keyframesMap = {
+      // Словарь ключевых кадров (keyframes) для каждого эффекта.
+      // Эффекты открытия и закрытия разведены: один и тот же эффект
+      // (например zoom-out) имеет разные направления в зависимости
+      // от типа анимации, поэтому переопределять ключи нельзя.
+      const openKeyframesMap = {
         // === Открытие ===
         "fade-in": [
           { opacity: 0, offset: 0 },
@@ -1823,11 +1882,14 @@
           { opacity: 0, transform: "scale(0.7)", offset: 0 },
           { opacity: 1, transform: "scale(1)", offset: 1 },
         ],
+        // zoom-out при открытии — из увеличенного состояния к нормальному
         "zoom-out": [
           { opacity: 0, transform: "scale(1.3)", offset: 0 },
           { opacity: 1, transform: "scale(1)", offset: 1 },
         ],
+      };
 
+      const closeKeyframesMap = {
         // === Закрытие ===
         "fade-out": [
           { opacity: 1, offset: 0 },
@@ -1843,7 +1905,12 @@
         ],
       };
 
-      const keyframes = keyframesMap[effectName];
+      // На закрытии доступны все эффекты (как и раньше): если эффекта нет
+      // в «своём» наборе — пробуем набор противоположного направления.
+      const keyframes =
+        animationType === "box-open"
+          ? openKeyframesMap[effectName] || closeKeyframesMap[effectName]
+          : closeKeyframesMap[effectName] || openKeyframesMap[effectName];
       if (!keyframes) {
         console.warn("XPopup: unknown animation effect:", effectName);
         return null;
@@ -2510,15 +2577,6 @@
       // 3) Если sizeMode == 'auto' — вычисляем оптимальные размеры (с кэшированием)
       // ===================================================================
       if (winData.opts.sizeMode == "auto") {
-        // // Если установлен режим responsive и используется смартфон,
-        // // то установим мин высоту окна в winHeight.
-        // if (winData.opts.responsive && xpopupUtils.isPhone()) {
-        //   el.$box.addClass("b-xpopup_responsive");
-        //   css.minHeight = winHeight;
-        // } else {
-        //   el.$box.removeClass("b-xpopup_responsive");
-        // }
-
         if (css.maxWidth && css.maxWidth > winWidth) {
           css.maxWidth = winWidth;
         }
@@ -2629,15 +2687,6 @@
       } else if (winData.opts.sizeMode == "screen") {
         // Если установлен режим responsive и используется смартфон,
         // то установим мин высоту окна в winHeight.
-        // if (winData.opts.responsive && xpopupUtils.isPhone()) {
-        //   el.$box.addClass("b-xpopup_responsive");
-        //   css.minHeight = winHeight;
-        // } else {
-        //   el.$box.removeClass("b-xpopup_responsive");
-        // }
-
-        // Если установлен режим responsive и используется смартфон,
-        // то установим мин высоту окна в winHeight.
         if (
           winData.opts.responsive &&
           xpopupUtils.isPhone() 
@@ -2694,43 +2743,6 @@
       }
 
       // ===================================================================
-      // УПРАВЛЕНИЕ ОТСТУПАМИ $box
-      //
-      // Убираем padding у $box в следующих случаях:
-      // 1) sizeMode == 'screen' — окно на весь экран
-      // 2) Высота контейнера >= высота viewport'а
-      // 3) Ширина контейнера >= ширина viewport'а
-      //
-      // Это предотвращает появление ненужных отступов вокруг полноэкранных
-      // окон и улучшает использование пространства на мобильных устройствах.
-      // В обычных маленьких окнах отступы сохраняются для эстетики.
-      // ===================================================================
-      // const containerOuterHeight = el.$container.outerHeight();
-      // const containerOuterWidth = el.$container.outerWidth();
-
-      // const isFullHeight = containerOuterHeight >= winHeight;
-      // const isFullWidth = containerOuterWidth >= winWidth;
-      // const isScreenMode =
-      //     winData.opts.sizeMode === 'screen' ||
-      //     (isFullHeight && isFullWidth && winData.opts.maxSize === 'screen');
-
-      // Вертикальные отступы
-      // if (isFullHeight) {
-      //     el.$box.addClass('b-xpopup_fullheight_true');
-      //     el.$box.css({
-      //         paddingTop: 0,
-      //         paddingBottom: 0,
-      //     });
-      // } else {
-      //     // Сбрасываем inline-стили, возвращая CSS-правила из скинов
-      //     el.$box.removeClass('b-xpopup_fullheight_true');
-      //     el.$box.css({
-      //         paddingTop: '',
-      //         paddingBottom: '',
-      //     });
-      // }
-
-      // ===================================================================
       // УПРАВЛЕНИЕ СКРОЛЛОМ БОКСА
       // Если высота попапа <= высоты окна — скрываем скролл
       // Если больше — показываем вертикальную полосу прокрутки
@@ -2752,15 +2764,19 @@
       // Обновляем переменные для использования в CSS-стилях содержимого
       // ===================================================================
       const boxEl = el.$box.get(0);
-      const boxHeight = boxEl.style.getPropertyValue("--xpopup-box-height");
-      if (!boxHeight || boxHeight != el.$container.outerHeight() + "px") {
-        boxEl.style.setProperty(
-          "--xpopup-window-height",
-          el.$container.outerHeight() + "px",
-        );
+      const newWindowHeight = el.$container.outerHeight() + "px";
+      const newHeaderHeight = el.$headerContainer.outerHeight() + "px";
+      // Обновляем переменные только при реальном изменении значений
+      if (
+        boxEl.style.getPropertyValue("--xpopup-window-height") !==
+          newWindowHeight ||
+        boxEl.style.getPropertyValue("--xpopup-window-header-height") !==
+          newHeaderHeight
+      ) {
+        boxEl.style.setProperty("--xpopup-window-height", newWindowHeight);
         boxEl.style.setProperty(
           "--xpopup-window-header-height",
-          el.$headerContainer.outerHeight() + "px",
+          newHeaderHeight,
         );
       }
 
@@ -3055,7 +3071,8 @@
       propName = propName.charAt(0).toLowerCase() + propName.slice(1); //decapitalize prop name
 
       if (value == "true" || value == "false") {
-        o[propName] = new Boolean(value).valueOf();
+        // o[propName] = new Boolean(value).valueOf();
+        o[propName] = value === "true";
       } else {
         o[propName] = value;
       }

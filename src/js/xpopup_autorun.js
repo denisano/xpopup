@@ -1,6 +1,5 @@
 (function ($) {
   const xpopupApi = $.xpopup;
-  const DEBUG = xpopupApi.defaults.debug;
 
   /**
    * Автоматическая инициализация xpopup-действий через data-атрибуты
@@ -28,7 +27,7 @@
       var value = data[key];
 
       if (value === "true" || value === "false") {
-        options[propName] = new Boolean(value).valueOf();
+        options[propName] = value === "true";
       } else {
         options[propName] = value;
       }
@@ -80,7 +79,7 @@
   function xpopupProcessUrlHash() {
     const isOpen = xpopupApi.isOpen();
 
-    if (DEBUG)
+    if (xpopupApi.isDebug())
       console.debug(
         "xpopupProcessUrlHash called, isOpen:",
         isOpen,

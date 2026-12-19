@@ -41,7 +41,7 @@
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
 
-      if (winData._req) {
+      if (winData && winData._req) {
         winData._req.abort();
       }
     }
@@ -201,11 +201,12 @@
       // Object.keys(this.detachedElementsData).forEach((winId) => {
       const winId = winData.id;
       const detachedElementData = this.detachedElementsData[winId];
-      console.debug(
-        "_putDetachedElementsBack forEach() called",
-        winId,
-        detachedElementData,
-      );
+      if (xpopupApi.isDebug())
+        console.debug(
+          "_putDetachedElementsBack forEach() called",
+          winId,
+          detachedElementData,
+        );
 
       if (detachedElementData) {
         const $_el = detachedElementData.$detachedElement.detach();
@@ -260,7 +261,11 @@
       const winData = st.getBoxNewWindow();
       const elements = st.getElements();
 
-      console.debug("XpopupInlineContent.fetchAndBuildContent called", winData);
+      if (xpopupApi.isDebug())
+        console.debug(
+          "XpopupInlineContent.fetchAndBuildContent called",
+          winData,
+        );
 
       // winData.opts.minLoadingTimeout = 0;
       if (winData.opts.minLoadingTimeout) {
@@ -342,14 +347,17 @@
             //Если элемент скрыт (display:none), то необходимо сделать его видимым перед вставкой в popup-окно
             $el.show();
           }
-          console.debug(
-            "XpopupInlineContent.fetchAndBuildContent - element detached and stored for later restoration",
-            winData,
-          );
+          if (xpopupApi.isDebug())
+            console.debug(
+              "XpopupInlineContent.fetchAndBuildContent - element detached and stored for later restoration",
+              winData,
+            );
         }
 
         successCallback(winData);
-        st.updateWindow(winData);
+        // Примечание: st.updateWindow(winData) здесь не нужен —
+        // winData уже является объектом из стека окон бокса (winData.opts.html
+        // сохраняется в нём же), а вызов с одним аргументом ничего не обновлял.
 
         if (detachedElementData.$detachedElement) {
           this.detachedElementsData[winData.id] = detachedElementData;
@@ -570,15 +578,16 @@
       }
 
       if (preloadedCount > 0 && xpopupApi.isDebug()) {
-        console.debug(
-          "XPopup Gallery: preloaded",
-          preloadedCount,
-          "images (forward:",
-          forwardRange,
-          "backward:",
-          backwardRange,
-          ")",
-        );
+        if (xpopupApi.isDebug())
+          console.debug(
+            "XPopup Gallery: preloaded",
+            preloadedCount,
+            "images (forward:",
+            forwardRange,
+            "backward:",
+            backwardRange,
+            ")",
+          );
       }
     }
 
@@ -599,7 +608,8 @@
       ) {
         // Изображение уже в кеше и полностью загружено — используем его
         img.src = imgSrc;
-        console.debug("XPopup Gallery: loaded from cache:", imgSrc);
+        if (xpopupApi.isDebug())
+          console.debug("Xpopup gallery: loaded from cache:", imgSrc);
         return true;
       }
       return false;
@@ -640,15 +650,16 @@
           winData.$img && winData.$img[0].complete && winData.$img[0].width > 0;
 
         // убираем debugger из продакшн-кода, оставляем только в разработке
-        if (xpopupApi.isDebug() && !success) {
-          console.debug(
-            "XPopup Image: load check failed for",
-            imgSrc,
-            "complete:",
-            winData.$img && winData.$img[0].complete,
-            "width:",
-            winData.$img && winData.$img[0].width,
-          );
+        if (!success) {
+          if (xpopupApi.isDebug())
+            console.debug(
+              "XPopup Image: load check failed for",
+              imgSrc,
+              "complete:",
+              winData.$img && winData.$img[0].complete,
+              "width:",
+              winData.$img && winData.$img[0].width,
+            );
         }
 
         const imgSrcEscaped = xpopupApi.escapeHtml(imgSrc);

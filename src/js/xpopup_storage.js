@@ -1,6 +1,5 @@
 (function ($) {
-  const xpopupApi = $.xpopup;  
-  const DEBUG = xpopupApi.defaults.debug;
+  const xpopupApi = $.xpopup;
 
   class XpopupStorage {
     constructor() {
@@ -79,15 +78,19 @@
     }
 
     deleteBox() {
-      if (DEBUG) console.debug("XpopupStorage.deleteBox called");
+      if (xpopupApi.isDebug()) console.debug("XpopupStorage.deleteBox called");
 
       const boxIndex = this.findBoxIndex(this.activeBoxId);
       if (boxIndex != -1) {
         const box = this._boxes[boxIndex];
+        // Удаляем бокс из массива. Важно: после splice индексы сдвигаются,
+        // поэтому никаких дополнительных delete по этому индексу быть не должно —
+        // иначе из массива пропадёт соседний бокс и появится "дырка" (undefined).
         this._boxes.splice(boxIndex, 1);
 
-        box.elements.$boxAndBg.remove();
-        delete this._boxes[boxIndex];
+        if (box.elements && box.elements.$boxAndBg) {
+          box.elements.$boxAndBg.remove();
+        }
 
         if (this._boxes.length > 0) {
           const prevBox = this._boxes[this._boxes.length - 1];
@@ -198,6 +201,7 @@
 
       const matched = [];
       box.windows.forEach(function (item, index) {
+        //TODO: возможно, этот фильтр больше не нигде не используется. Проверить и удалить.
         if (filters.opened) {
           return;
         }

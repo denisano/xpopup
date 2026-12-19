@@ -165,7 +165,10 @@
     // }
 
     /**
-     * Возвращает true, если url локальный.
+     * Возвращает true, если url локальный (относится к текущему сайту).
+     *
+     * В контексте XSyst используется его собственная реализация
+     * (обратная совместимость). Вне XSyst — стандартный URL API.
      *
      * @param url
      *   The URL string to be tested.
@@ -176,33 +179,51 @@
      * @see https://github.com/jquery/jquery-ui/blob/1.11.4/ui/tabs.js#L58
      */
     urlIsLocal(url) {
-      // Always use browser-derived absolute URLs in the comparison, to avoid
-      // attempts to break out of the base path using directory traversal.
-      var absoluteUrl = XSyst.absoluteUrl(url);
+      // Режим XSyst: используем его утилиты, если они доступны
+      if (
+        typeof XSyst !== "undefined" &&
+        typeof XSyst.absoluteUrl === "function"
+      ) {
+        // Always use browser-derived absolute URLs in the comparison, to avoid
+        // attempts to break out of the base path using directory traversal.
+        var absoluteUrl = XSyst.absoluteUrl(url);
 
-      var protocol = location.protocol;
+        var protocol = location.protocol;
 
-      // Consider URLs that match this site's base URL but use HTTPS instead of HTTP
-      // as local as well.
-      if (protocol === "http:" && absoluteUrl.indexOf("https:") === 0) {
-        protocol = "https:";
+        // Consider URLs that match this site's base URL but use HTTPS instead of HTTP
+        // as local as well.
+        if (protocol === "http:" && absoluteUrl.indexOf("https:") === 0) {
+          protocol = "https:";
+        }
+        var baseUrl =
+          protocol +
+          "//" +
+          location.host +
+          XSyst.settings.basePath.slice(0, -1);
+
+        // Decoding non-UTF-8 strings may throw an exception.
+        try {
+          absoluteUrl = decodeURIComponent(absoluteUrl);
+        } catch (e) {}
+        try {
+          baseUrl = decodeURIComponent(baseUrl);
+        } catch (e) {}
+
+        // The given URL matches the site's base URL, or has a path under the site's
+        // base URL.
+        return (
+          absoluteUrl === baseUrl || absoluteUrl.indexOf(baseUrl + "/") === 0
+        );
       }
-      var baseUrl =
-        protocol + "//" + location.host + XSyst.settings.basePath.slice(0, -1);
 
-      // Decoding non-UTF-8 strings may throw an exception.
+      // Автономный режим: считаем локальными URL с тем же origin,
+      // что и текущая страница (включая относительные пути).
       try {
-        absoluteUrl = decodeURIComponent(absoluteUrl);
-      } catch (e) {}
-      try {
-        baseUrl = decodeURIComponent(baseUrl);
-      } catch (e) {}
-
-      // The given URL matches the site's base URL, or has a path under the site's
-      // base URL.
-      return (
-        absoluteUrl === baseUrl || absoluteUrl.indexOf(baseUrl + "/") === 0
-      );
+        const absoluteUrl = new URL(url, document.baseURI);
+        return absoluteUrl.origin === location.origin;
+      } catch (e) {
+        return false;
+      }
     }
 
     /**
@@ -240,7 +261,15 @@
       let res = template;
       values = values || {};
       Object.keys(values).forEach((key) => {
-        res = res.replace(new RegExp("{" + key + "}", "g"), values[key]);
+        // Экранируем спецсимволы регулярного выражения в имени переменной,
+        // а значение подставляем через колбэк, чтобы не интерпретировать
+        // спецсимволы replace ($&, $1 и т.п.) в самом значении.
+        const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const value = values[key];
+        res = res.replace(
+          new RegExp("{" + escapedKey + "}", "g"),
+          () => (value === undefined || value === null ? "" : String(value)),
+        );
       });
       return res;
     }
@@ -286,7 +315,9 @@
         classesPrefixes = [classesPrefixes];
       }
 
-      const classes = $(el).attr("class").split(/\s+/g);
+      // У элемента может не быть атрибута class — тогда .attr() вернёт undefined
+      const className = $(el).attr("class") || "";
+      const classes = className.split(/\s+/).filter(Boolean);
 
       const matchedClasses = [];
       for (let i = 0; i < classes.length; i++) {
