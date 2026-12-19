@@ -152,13 +152,6 @@
       }
 
       // ===================================================================
-      // STICKY HEADER
-      // ===================================================================
-      if (winData.opts.headerSticked) {
-        el.$box.addClass("b-xpopup_has-sticked");
-      }
-
-      // ===================================================================
       // ВСТАВКА В DOM
       // ===================================================================
       el.$boxContainer = $(winData.opts.prependTo || "body");
@@ -343,7 +336,6 @@
       // 4. СКРОЛЛ БОКСА — STICKY HEADER
       //    Отслеживаем залипание шапки при прокрутке
       // ===================================================================
-      let containerMarginTop = 0;
       el.$box.on("scroll" + $.xpopup.EVENT_NS, function (event) {
         const st = $.xpopup.getStorage();
         const el = st.getElements();
@@ -355,20 +347,25 @@
           return;
         }
 
-        // Кэшируем отступ контейнера
-        if (containerMarginTop == 0) {
-          containerMarginTop = parseInt(el.$box.css("padding-top"));
-        }
+        // Отступ контейнера от верха бокса. Читаем каждый раз, а не кэшируем:
+        // скин или sizeMode могли измениться (например, у screen padding равен 0).
+        const containerMarginTop = parseInt(el.$box.css("padding-top")) || 0;
 
         var hasStickedClass = el.$headerContainer.hasClass("_sticked");
         var scrollTop = el.$box.scrollTop();
 
-        if (hasStickedClass && scrollTop < containerMarginTop) {
+        // Шапка прилипла, когда контейнер прокручен до её обычной позиции
+        // (на уровень верхнего отступа бокса). Проверка scrollTop > 0 важна
+        // для скинов/режимов без отступа: в самом верху шапка ещё не
+        // прилипла, и её скругления должны сохраняться.
+        var isSticked = scrollTop > 0 && scrollTop >= containerMarginTop;
+
+        if (hasStickedClass && !isSticked) {
           el.$box.removeClass("b-xpopup_has-sticked");
           el.$headerContainer.removeClass("_sticked");
           el.$container.removeClass("_header-sticked");
         }
-        if (!hasStickedClass && scrollTop >= containerMarginTop) {
+        if (!hasStickedClass && isSticked) {
           el.$box.addClass("b-xpopup_has-sticked");
           el.$headerContainer.addClass("_sticked");
           el.$container.addClass("_header-sticked");
@@ -1986,7 +1983,18 @@
 
       // ===================================================================
       // Сброс настроек залипания (sticky header)
+      // Класс b-xpopup_has-sticked означает, что шапка УЖЕ прилипла
+      // (сейчас прокручено ниже её обычной позиции). При открытии окна и
+      // смене контента он должен быть снят — иначе у шапки пропадают
+      // скругления ещё до начала прокрутки. Заново класс ставит обработчик
+      // scroll, когда контейнер действительно доезжает до верха.
       // ===================================================================
+      el.$box.removeClass("b-xpopup_has-sticked");
+      // b-xpopup-stick-top заново выставит _buildHeader(), если у нового
+      // окна тоже включена залипающая шапка. Сначала снимаем всегда, чтобы
+      // не остаться с залипшей пустой шапкой от предыдущего окна.
+      el.$headerContainer.removeClass("_sticked b-xpopup-stick-top");
+      el.$container.removeClass("_header-sticked");
       if (winData.opts.headerSticked) {
         el.$box.find(".b-xpopup-stick-top").each(function () {
           const $this = $(this);
