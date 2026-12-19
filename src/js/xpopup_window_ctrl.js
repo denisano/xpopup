@@ -1246,6 +1246,20 @@
           // Сбрасываем кэш размеров при смене контента
           delete oldWinData._cachedContentSize;
           delete oldWinData._isFixedSize;
+        } else {
+          // disposeContent() не выполнялся: окно перерисовывается само по себе
+          // либо id старого и нового окна совпали. Если старый контент при этом
+          // всё ещё лежит в контейнере — убираем его вручную, иначе новый
+          // контент добавится поверх старого («двойное» содержимое окна).
+          const oldNode = el.$content.get(0);
+          const stillInside =
+            oldNode &&
+            el.$contentContainer &&
+            el.$contentContainer[0] &&
+            $.contains(el.$contentContainer[0], oldNode);
+          if (stillInside) {
+            el.$content.remove();
+          }
         }
       }
 
@@ -1733,6 +1747,73 @@
       return true;
     }
 
+    /**
+     * Закрывает текущее окно (или несколько последних окон), НЕ закрывая бокс.
+     *
+     * Окно удаляется из стека, его контент возвращается на исходное место
+     * в документе, а отображение возвращается к родительскому окну
+     * (контент родителя загружается заново — так же, как при кнопке «Назад»).
+     *
+     * Если у окна нет родителя (оно корневое) или оно единственное в боксе —
+     * закрывается весь бокс: возвращаться больше некуда.
+     *
+     * Используется в $.xpopup.close('win') / close({objType:'win'}).
+     *
+     * @param {number} count - сколько окон закрыть (по умолчанию 1)
+     *
+     * @return {boolean}
+     *   true - если закрытие началось (или выполнено),
+     *   false - если закрывать нечего.
+     */
+    closeWindow(count) {
+      const st = this.getStorage();
+
+      count = count > 1 ? count : 1;
+
+      for (let i = 0; i < count; i++) {
+        const winData = st.getCurrentWindow();
+        if (!winData) {
+          return false;
+        }
+
+        const box = st.getBox();
+        const windows = box.windows || [];
+        const index = windows.findIndex((w) => w.id === winData.id);
+        const hasParent =
+          !!winData.parentId && st.getWindowIndex(winData.parentId) != -1;
+
+        // Корневое окно (нет родителя и оно первое в стеке) или единственное
+        // окно бокса — закрываем бокс целиком.
+        if (windows.length <= 1 || (index <= 0 && !hasParent)) {
+          return this.close();
+        }
+
+        // Окно, которое станет текущим после удаления
+        const nextWinId = hasParent
+          ? winData.parentId
+          : (windows[index - 1] || windows[windows.length - 1]).id;
+
+        const el = st.getElements();
+
+        // Освобождаем ресурсы окна (запрос, изображение) и возвращаем
+        // detach-элементы контента на исходное место в документе
+        $.xpopup.emit($.xpopup.EVENT_WINDOW_DISPOSE_BEFORE);
+        const plugin = $.xpopup.pluginGetContentTypePlugin(winData.opts.type);
+        if (plugin && typeof plugin.disposeContent == "function") {
+          plugin.disposeContent(winData, el);
+        }
+        $.xpopup.emit($.xpopup.EVENT_WINDOW_DISPOSE_AFTER);
+
+        st.removeWindowFromBox(winData.id);
+        st.setCurWindow(nextWinId);
+
+        // Перерисовываем родительское окно
+        $.xpopup.open({ id: nextWinId });
+      }
+
+      return true;
+    }
+
     _updateBoxSize() {
       //Если размер окна изменился, необходимо пересчитать размер popup
       this._updateContainerSizes();
@@ -2008,6 +2089,17 @@
 
       let hasHeader = false;
 
+      if (!calcMode) {
+        // Новая шапка добавляется в НАЧАЛО контейнера, а удалением старой
+        // занимается disposeContent(). Если dispose не был вызван (перерисовка
+        // того же окна, совпадение id окон), старые шапки оставались в DOM и
+        // накапливались — в цепочках окон было видно несколько шапок сразу.
+        // Очищаем контейнер от прошлых шапок явно. Кнопка закрытия
+        // (b-xpopup__close) при этом не затрагивается.
+        $headerContainer.children(".b-xpopup__header").remove();
+        el.$header = null;
+      }
+
       if (winData.opts.headerCaption && !winData.opts.headerHide) {
         let caption = winData.opts.headerCaption;
         let captionIsSelector = winData.opts.headerCaptionIsSelector ?? false;
@@ -2241,6 +2333,11 @@
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
       const el = st.getElements();
+
+      // Старый футер удаляет disposeContent(); подстрахуемся и очистим
+      // контейнер явно, чтобы футеры не накапливались при пропущенном dispose.
+      $(appendTo).children(".b-xpopup__footer").remove();
+      el.$footer = null;
 
       if (winData.opts.footerActions && !winData.opts.footerHide) {
         const $footer = $("<div>").addClass("b-xpopup__footer");

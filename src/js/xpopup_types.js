@@ -199,6 +199,7 @@
 
     _putDetachedElementsBack(elements, winData) {
       // Object.keys(this.detachedElementsData).forEach((winId) => {
+      if (!winData || !winData.id) return;
       const winId = winData.id;
       const detachedElementData = this.detachedElementsData[winId];
       if (xpopupApi.isDebug())
@@ -215,12 +216,17 @@
         }
         if (detachedElementData.$detachedElementParent != null) {
           detachedElementData.$detachedElementParent.append($_el);
-        } else {
+        } else if (winData && winData.triggerEl) {
           $(winData.triggerEl).after($_el);
+        } else if (
+          detachedElementData.$previousContentSibling &&
+          detachedElementData.$previousContentSibling.length
+        ) {
+          //Нет ссылки на триггер (вызов для чужой записи, см. _fetchAndBuildContent):
+          //восстановим элемент рядом с его прежним соседом — это то же место,
+          //куда он встал бы через triggerEl.
+          detachedElementData.$previousContentSibling.after($_el);
         }
-        // if(detachedElementData.$previousContentSibling && detachedElementData.$previousContentSibling.length) {
-        //   detachedElementData.$previousContentSibling.after($_el);
-        // }
 
         delete this.detachedElementsData[winId];
       }
@@ -236,7 +242,9 @@
       const el = st.getElements();
 
       // После закрытия бокса обязательно вернём все detached элементы обратно
-      this._putDetachedElementsBack(el, winData);
+      if (winData) {
+        this._putDetachedElementsBack(el, winData);
+      }
     }
 
     disposeContent(activeWinData, elements) {
@@ -270,7 +278,10 @@
       // winData.opts.minLoadingTimeout = 0;
       if (winData.opts.minLoadingTimeout) {
         $.xpopup.callDelayed(
-          "XpopupInlineContent._fetchAndBuildContent",
+          //Ключ уникален для каждого окна: с общим ключом второй открываемый
+          //окно-загрузчик отменяло бы отложенный fetch первого, и первое окно
+          //навсегда оставалось бы в состоянии загрузки.
+          "XpopupInlineContent._fetchAndBuildContent_" + winData.id,
           function () {
             plugin._fetchAndBuildContent(
               winData,
@@ -304,14 +315,41 @@
 
       //В этом месте мы как бы делаем запрос на получение данных и ждём результат (хотя для inline ожидение не требуется)
 
-      //Вернём все detached элементы перед началом отрисовки нового контента
-      // plugin._putDetachedElementsBack(elements);
+      //Вернём сохранённый detached-элемент ЭТОГО ЖЕ окна (если есть) перед
+      // началом отрисовки нового контента. Без этого повторная активация окна
+      // через open({id}) находила бы его уже внутри popup-контейнера, и запись
+      // detachedElementsData перезаписывалась бы с родителем = popup-контейнер:
+      // после закрытия бокса исходный элемент попадал бы в удаляемый DOM
+      // и терялся бы на странице навсегда.
+      plugin._putDetachedElementsBack(elements, winData);
 
       //Данные получены, начинаем их обработку для последующей отрисовки результата
       let $el;
       let $previousContentSibling = null;
       if (winData.opts.content) {
         $el = $(winData.opts.content).first(); //winData.opts.content - это css-selector
+
+        // Узел может уже храниться в detachedElementsData ДРУГОГО окна (один и
+        // тот же content-селектор открыт в нескольких окнах/боксах). Восстановим
+        // чужую запись, чтобы элемент вернулся на исходное место в документе, и
+        // только затем отцепляем его заново — иначе новая запись получит
+        // родителем popup-контейнер, и после закрытия бокса элемент попадёт
+        // в удаляемый DOM и потеряется на странице.
+        if ($el.length) {
+          const elNode = $el[0];
+          Object.keys(this.detachedElementsData).forEach((storedId) => {
+            if (storedId === winData.id) return;
+            const stored = this.detachedElementsData[storedId];
+            if (
+              stored &&
+              stored.$detachedElement &&
+              stored.$detachedElement[0] === elNode
+            ) {
+              this._putDetachedElementsBack(null, { id: storedId });
+            }
+          });
+        }
+
         $previousContentSibling = $el.prev();
       } else {
         //Если winData.opts.content пустой, значит попробуем получить контент из следующего за winData.triggerEl div-элемента.

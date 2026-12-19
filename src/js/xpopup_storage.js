@@ -2,6 +2,9 @@
   const xpopupApi = $.xpopup;
 
   class XpopupStorage {
+    /** Счётчик для разрешения коллизий id окон (см. addWindowToBox) */
+    static _idSeq = 0;
+
     constructor() {
       this.activeBoxId = undefined;
       this._boxes = [];
@@ -249,9 +252,11 @@
       }
 
       let index = -1;
+      let isPlaceholderReplacement = false;
       if (winData.initialState) {
         //если текущее окно = loading, то найдём его, что произвести заменю на окно с новым состоянием
         index = this.getWindowIndex(winData.initialState.id);
+        isPlaceholderReplacement = index != -1;
         delete winData.initialState;
       }
       if (index < 0) {
@@ -261,11 +266,27 @@
       }
 
       // TODO: refactor it
-      if (index != -1) {
-        //произведем замену временного окна loading
+      if (index == -1) {
+        box.windows.push(winData);
+      } else if (box.windows[index] === winData || isPlaceholderReplacement) {
+        //Замена временного окна loading (или повторное добавление того же объекта)
         winData.id = box.windows[index].id;
         box.windows.splice(index, 1, winData);
       } else {
+        //Коллизия id: окно с таким id уже есть в стеке. Простая замена затёрла бы
+        //существующее окно — из-за этого дублировались шапки, контент переставал
+        //переключаться, а parentId становился равным своему id (ломалась кнопка
+        //"Назад"). Переименовываем новое окно, чтобы стек остался целостным.
+        if (xpopupApi.isDebug())
+          console.debug(
+            "XpopupStorage.addWindowToBox: duplicate window id, renaming:",
+            winData.id,
+          );
+        const oldId = winData.id;
+        winData.id = oldId + "-d" + ++XpopupStorage._idSeq;
+        if (box.newWindowId === oldId) {
+          box.newWindowId = winData.id;
+        }
         box.windows.push(winData);
       }
 
