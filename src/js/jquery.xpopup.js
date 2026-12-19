@@ -82,6 +82,13 @@
         // 'auto' - показывать если downloadUrl задан, 'always' - всегда (фолбэк на content), 'none' - никогда
         imageDownloadAction: "auto",
 
+        // Зум изображения: кратность увеличения относительно вписанного размера (2 = 200%, 3 = 300%)
+        // false или значение <= 1 — зум отключён
+        imageZoomScale: 2,
+
+        // Кнопка-лупа в панели действий изображения: 'auto' - показывать, 'none' - скрыть
+        imageZoomAction: "auto",
+
         // Анимация бокса (контент + обёртка)
         boxAnimation: true,
         boxAnimationOpen: "fade-in",
@@ -147,6 +154,8 @@
             Label__Back: "Назад",
             Label__Download: "Скачать",
             Label__Share: "Поделиться",
+            Label__ZoomIn: "Увеличить",
+            Label__ZoomOut: "Уменьшить",
             Label__Previous: "Предыдущий",
             Label__Next: "Следующий",
             Msg__Failed_to_load_Xurl: "Не удалось загрузить: %url",
@@ -165,6 +174,8 @@
             Label__Back: "Back",
             Label__Download: "Download",
             Label__Share: "Share",
+            Label__ZoomIn: "Zoom in",
+            Label__ZoomOut: "Zoom out",
             Label__Previous: "Prev",
             Label__Next: "Next",
             Msg__Failed_to_load_Xurl: "Failed to load: %url",

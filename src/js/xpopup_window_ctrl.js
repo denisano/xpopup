@@ -225,6 +225,9 @@
         delete el._touchMoveHandlers;
       }
 
+      // Снимаем нативные обработчики зума изображения
+      this._destroyImageZoom(el);
+
       // Вызываем disposeContent для плагина контента
       var plugin = $.xpopup.pluginGetContentTypePlugin(winData.opts.type);
       if (plugin && typeof plugin.disposeContent == "function") {
@@ -279,11 +282,18 @@
         const curWinData = st.getCurrentWindow();
         const curEl = st.getElements();
 
-        // Esc — закрыть окно
-        if (e.keyCode === 27 && curWinData && curWinData.opts.closeOnEsc) {
-          win._closeOnEsc(e);
-          e.stopImmediatePropagation();
-          return false;
+        // Esc: если изображение увеличено — сначала снимаем зум, иначе закрываем окно
+        if (e.keyCode === 27 && curWinData) {
+          if (win._isImageZoomed(curEl)) {
+            win._resetImageZoom(curEl);
+            e.stopImmediatePropagation();
+            return false;
+          }
+          if (curWinData.opts.closeOnEsc) {
+            win._closeOnEsc(e);
+            e.stopImmediatePropagation();
+            return false;
+          }
         }
 
         // Стрелки для галереи (только если нет фокуса на input/textarea/select)
@@ -431,6 +441,15 @@
             return;
           }
 
+          // Во время зума/жестов зума свайпы галереи не обрабатываем:
+          // движение по увеличенной картинке — это панорамирование
+          if (
+            win._isImageZoomed(el) ||
+            (el._zoom && el._zoom.blockSwipeUntil > Date.now())
+          ) {
+            return;
+          }
+
           var curWinData = st.getCurrentWindow();
           if (!curWinData || curWinData.opts.type != "image") {
             return;
@@ -481,24 +500,11 @@
       }
 
       // ===================================================================
-      // 7. ZOOM ПО ДВОЙНОМУ КЛИКУ НА ИЗОБРАЖЕНИИ
-      //    Переключает класс b-xpopup-option_zoomed_true на боксе
+      // 7. ZOOM ИЗОБРАЖЕНИЯ
+      //    Двойной клик/тап, кнопка-лупа, колесо/pinch, панорамирование
       // ===================================================================
       if (winData.opts.type == "image") {
-        el.$container.on(
-          "click" + $.xpopup.EVENT_NS,
-          ".b-xpopup-image__img",
-          function (e) {
-            e.preventDefault();
-            var $box = el.$box;
-            $box.toggleClass("b-xpopup-option_zoomed_true");
-
-            // При выходе из zoom сбрасываем скролл
-            if (!$box.hasClass("b-xpopup-option_zoomed_true")) {
-              $box.scrollTop(0).scrollLeft(0);
-            }
-          },
-        );
+        win._initImageZoom();
       }
 
       // ===================================================================
@@ -529,6 +535,669 @@
         win._updateBoxSize();
       });
       el._resizeObserver.observe(divElem);
+    }
+
+    // ===================================================================
+    // ZOOM ИЗОБРАЖЕНИЯ
+    // ===================================================================
+
+    /**
+     * Кратность зума из опций окна.
+     * false, 0 или значение <= 1 — зум отключён (возвращает 0).
+     */
+    _getImageZoomScale(winData) {
+      const opts = (winData && winData.opts) || {};
+      let value = opts.imageZoomScale;
+      if (value === undefined || value === null || value === "") {
+        value = 2;
+      }
+      if (value === false || value === 0) return 0;
+
+      const scale = parseFloat(value);
+      if (!isFinite(scale) || scale <= 1) return 0;
+      // Разумный предел на случай случайного огромного значения
+      return Math.min(scale, 10);
+    }
+
+    _isImageZoomed(el) {
+      el = el || this.getStorage().getElements();
+      const zoom = el && el._zoom;
+      return !!(zoom && zoom.scale > 1.001);
+    }
+
+    /**
+     * Базовая геометрия картинки без учёта transform.
+     * Картинка центрируется flex-слоем .b-xpopup-image__anim-layer,
+     * поэтому центр картинки совпадает с центром слоя.
+     */
+    _getZoomGeometry(img) {
+      const layer =
+        img.closest(".b-xpopup-image__anim-layer") || img.parentElement;
+      const rect = layer.getBoundingClientRect();
+      return {
+        cx: rect.left + rect.width / 2,
+        cy: rect.top + rect.height / 2,
+        layerW: rect.width,
+        layerH: rect.height,
+        baseW: img.offsetWidth,
+        baseH: img.offsetHeight,
+      };
+    }
+
+    /** Ограничивает сдвиг картинки, чтобы она не уезжала за пределы слоя */
+    _clampZoom(zoom, geom) {
+      const maxX = Math.max(0, (geom.baseW * zoom.scale - geom.layerW) / 2);
+      const maxY = Math.max(0, (geom.baseH * zoom.scale - geom.layerH) / 2);
+      zoom.x = Math.max(-maxX, Math.min(maxX, zoom.x));
+      zoom.y = Math.max(-maxY, Math.min(maxY, zoom.y));
+    }
+
+    _applyZoomTransform(img, zoom) {
+      img.style.transform =
+        zoom.scale > 1.001
+          ? "translate3d(" +
+            zoom.x.toFixed(2) +
+            "px," +
+            zoom.y.toFixed(2) +
+            "px,0) scale(" +
+            zoom.scale.toFixed(4) +
+            ")"
+          : "";
+    }
+
+    _updateZoomButton(el, zoomed) {
+      if (!el || !el.$imageActions) return;
+      const $btn = el.$imageActions.find(".b-xpopup__image-action_zoom");
+      if (!$btn.length) return;
+
+      const winData = this.getStorage().getCurrentWindow();
+      $btn
+        .toggleClass("b-xpopup__image-action_active", !!zoomed)
+        .attr("aria-pressed", zoomed ? "true" : "false")
+        .attr(
+          "title",
+          xpopupApi.t(
+            zoomed ? "Label__ZoomOut" : "Label__ZoomIn",
+            null,
+            winData,
+          ),
+        );
+    }
+
+    _applyZoomState(el, zoom) {
+      const zoomed = zoom.scale > 1.001;
+      if (zoom._appliedZoomed === zoomed) return;
+      zoom._appliedZoomed = zoomed;
+
+      if (el.$box) {
+        el.$box.toggleClass("b-xpopup-option_zoomed_true", zoomed);
+      }
+      this._updateZoomButton(el, zoomed);
+    }
+
+    /**
+     * Меняет масштаб с сохранением точки под якорем (anchorX, anchorY).
+     * Если якорь не передан — используется центр картинки.
+     */
+    _zoomTo(el, img, scale, anchorX, anchorY) {
+      const zoom = el._zoom;
+      if (!zoom) return;
+
+      const maxScale =
+        this._getImageZoomScale(this.getStorage().getCurrentWindow()) || 1;
+      const next = Math.max(1, Math.min(scale, maxScale));
+
+      if (next <= 1.001) {
+        this._resetImageZoom(el);
+        return;
+      }
+
+      const geom = this._getZoomGeometry(img);
+      const prev = zoom.scale;
+      const ax = typeof anchorX === "number" ? anchorX : geom.cx;
+      const ay = typeof anchorY === "number" ? anchorY : geom.cy;
+
+      // Экранная точка = центр картинки + scale * локальная точка + translate.
+      // Подбираем translate так, чтобы точка под якорем осталась на месте.
+      zoom.x = ax - geom.cx - (ax - geom.cx - zoom.x) * (next / prev);
+      zoom.y = ay - geom.cy - (ay - geom.cy - zoom.y) * (next / prev);
+      zoom.scale = next;
+      zoom.img = img;
+
+      this._clampZoom(zoom, geom);
+      img.classList.remove("b-xpopup-image__img_dragging");
+      this._applyZoomTransform(img, zoom);
+      this._applyZoomState(el, zoom);
+    }
+
+    _zoomToggleAt(el, img, clientX, clientY) {
+      const zoom = el._zoom;
+      if (!zoom) return;
+
+      const maxScale = this._getImageZoomScale(
+        this.getStorage().getCurrentWindow(),
+      );
+      if (maxScale <= 1) return;
+
+      if (zoom.scale > 1.001) {
+        this._resetImageZoom(el);
+      } else {
+        this._zoomTo(el, img, maxScale, clientX, clientY);
+      }
+    }
+
+    _resetImageZoom(el) {
+      el = el || this.getStorage().getElements();
+      if (!el) return;
+      const zoom = el._zoom;
+      if (!zoom) return;
+
+      if (zoom.followRaf) {
+        cancelAnimationFrame(zoom.followRaf);
+        zoom.followRaf = null;
+      }
+      zoom.followTarget = null;
+
+      if (zoom.img && document.body.contains(zoom.img)) {
+        zoom.img.style.transform = "";
+        zoom.img.classList.remove("b-xpopup-image__img_dragging");
+      }
+      zoom.img = null;
+      zoom.scale = 1;
+      zoom.x = 0;
+      zoom.y = 0;
+      zoom._appliedZoomed = false;
+
+      if (zoom.pointers) {
+        zoom.pointers.forEach(function (p, id) {
+          try {
+            if (
+              p.img &&
+              p.img.hasPointerCapture &&
+              p.img.hasPointerCapture(id)
+            ) {
+              p.img.releasePointerCapture(id);
+            }
+          } catch (e) {}
+        });
+        zoom.pointers.clear();
+      }
+      zoom.pinch = null;
+      zoom.drag = null;
+      zoom.lastTapTime = 0;
+
+      if (el.$box) {
+        el.$box.removeClass("b-xpopup-option_zoomed_true");
+      }
+      this._updateZoomButton(el, false);
+    }
+
+    /** Пересчитывает границы панорамирования после ресайза окна */
+    _refreshImageZoom() {
+      const el = this.getStorage().getElements();
+      const zoom = el && el._zoom;
+      if (!zoom || zoom.scale <= 1.001 || !zoom.img) return;
+      if (!document.body.contains(zoom.img)) return;
+
+      this._clampZoom(zoom, this._getZoomGeometry(zoom.img));
+      this._applyZoomTransform(zoom.img, zoom);
+    }
+
+    _destroyImageZoom(el) {
+      const zoom = el && el._zoom;
+      if (!zoom) return;
+
+      if (zoom.followRaf) {
+        cancelAnimationFrame(zoom.followRaf);
+        zoom.followRaf = null;
+      }
+
+      const h = zoom.handlers;
+      if (h && h.boxEl) {
+        h.boxEl.removeEventListener("wheel", h.wheel);
+        h.boxEl.removeEventListener("pointerdown", h.pointerDown, true);
+        h.boxEl.removeEventListener("pointermove", h.pointerMove, true);
+        h.boxEl.removeEventListener("pointerup", h.pointerUp, true);
+        h.boxEl.removeEventListener("pointercancel", h.pointerUp, true);
+        h.boxEl.removeEventListener("pointerleave", h.pointerLeave, true);
+        h.boxEl.removeEventListener("click", h.click, true);
+      }
+      if (el.$container) el.$container.off(".xpopupZoom");
+      if (el.$box) el.$box.off(".xpopupZoom");
+
+      el._zoom = null;
+    }
+
+    _initImageZoom() {
+      const win = this;
+      const st = this.getStorage();
+      const el = st.getElements();
+
+      win._destroyImageZoom(el);
+
+      const zoom = {
+        scale: 1,
+        x: 0,
+        y: 0,
+        img: null,
+        _appliedZoomed: false,
+        pointers: new Map(), // pointerId -> { x, y, img }
+        drag: null,
+        pinch: null,
+        lastTapTime: 0,
+        lastTapX: 0,
+        lastTapY: 0,
+        lastTouchTime: 0,
+        suppressDblClickUntil: 0,
+        blockSwipeUntil: 0,
+        blockClickUntil: 0,
+        followRaf: null,
+        followTarget: null,
+        handlers: null,
+      };
+      el._zoom = zoom;
+
+      const $container = el.$container;
+      const $box = el.$box;
+      const boxEl = $box[0];
+
+      function isZoomEnabled() {
+        const cur = st.getCurrentWindow();
+        return (
+          !!cur &&
+          cur.opts.type === "image" &&
+          win._getImageZoomScale(cur) > 1
+        );
+      }
+
+      function getZoomImg() {
+        if (zoom.img && document.body.contains(zoom.img)) return zoom.img;
+        if (!el.$content) return null;
+        return el.$content.find(".b-xpopup-image__img")[0] || null;
+      }
+
+      /** Плавное следование картинки за курсором (через requestAnimationFrame) */
+      function scheduleFollow(target) {
+        zoom.followTarget = target;
+        if (zoom.followRaf) return;
+
+        zoom.followRaf = requestAnimationFrame(function () {
+          zoom.followRaf = null;
+          if (el._zoom !== zoom || zoom.scale <= 1.001 || !zoom.img) return;
+          if (!zoom.followTarget || !document.body.contains(zoom.img)) return;
+          if (zoom.pointers.size > 0 || zoom.pinch || zoom.drag) return;
+
+          zoom.x = zoom.followTarget.x;
+          zoom.y = zoom.followTarget.y;
+          win._clampZoom(zoom, win._getZoomGeometry(zoom.img));
+          win._applyZoomTransform(zoom.img, zoom);
+        });
+      }
+
+      /** Двойной тап по тач-устройствам (нативный dblclick на iOS ненадёжен) */
+      function handleTap(img, x, y) {
+        const now = Date.now();
+        if (
+          now - zoom.lastTapTime < 320 &&
+          Math.hypot(x - zoom.lastTapX, y - zoom.lastTapY) < 30
+        ) {
+          zoom.lastTapTime = 0;
+          win._zoomToggleAt(el, img, x, y);
+        } else {
+          zoom.lastTapTime = now;
+          zoom.lastTapX = x;
+          zoom.lastTapY = y;
+        }
+      }
+
+      function startPinch() {
+        const pts = Array.from(zoom.pointers.values());
+        if (pts.length < 2 || !pts[0].img) return;
+
+        const p1 = pts[0];
+        const p2 = pts[1];
+        zoom.img = p1.img;
+        zoom.drag = null;
+        zoom.pinch = {
+          dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1,
+          midX: (p1.x + p2.x) / 2,
+          midY: (p1.y + p2.y) / 2,
+          scale: zoom.scale,
+          x: zoom.x,
+          y: zoom.y,
+        };
+        zoom.img.classList.add("b-xpopup-image__img_dragging");
+
+        // Захватываем указатели, чтобы получать move/up за пределами картинки
+        zoom.pointers.forEach(function (p, id) {
+          try {
+            p.img.setPointerCapture(id);
+          } catch (e) {}
+        });
+      }
+
+      function updatePinch() {
+        const pinch = zoom.pinch;
+        if (!pinch) return;
+        const pts = Array.from(zoom.pointers.values());
+        if (pts.length < 2 || !zoom.img) return;
+
+        const p1 = pts[0];
+        const p2 = pts[1];
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const midX = (p1.x + p2.x) / 2;
+        const midY = (p1.y + p2.y) / 2;
+        const maxScale = win._getImageZoomScale(st.getCurrentWindow());
+        const geom = win._getZoomGeometry(zoom.img);
+
+        const next = Math.max(
+          1,
+          Math.min(pinch.scale * (dist / pinch.dist), maxScale),
+        );
+        // Точка под начальной серединой пальцев следует за текущей серединой
+        const px = (pinch.midX - geom.cx - pinch.x) / pinch.scale;
+        const py = (pinch.midY - geom.cy - pinch.y) / pinch.scale;
+        zoom.scale = next;
+        zoom.x = midX - geom.cx - next * px;
+        zoom.y = midY - geom.cy - next * py;
+
+        win._clampZoom(zoom, geom);
+        win._applyZoomTransform(zoom.img, zoom);
+        win._applyZoomState(el, zoom);
+      }
+
+      function onPointerDown(e) {
+        if (!isZoomEnabled()) return;
+        const img =
+          e.target && e.target.closest
+            ? e.target.closest(".b-xpopup-image__img")
+            : null;
+        if (!img) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+
+        zoom.img = img;
+        if (e.pointerType === "touch") {
+          zoom.lastTouchTime = Date.now();
+        }
+        zoom.pointers.set(e.pointerId, {
+          x: e.clientX,
+          y: e.clientY,
+          startX: e.clientX,
+          startY: e.clientY,
+          img: img,
+        });
+
+        if (zoom.pointers.size >= 2) {
+          startPinch();
+          e.preventDefault();
+          return;
+        }
+
+        if (zoom.scale > 1.001) {
+          zoom.drag = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            originX: zoom.x,
+            originY: zoom.y,
+            moved: false,
+          };
+          zoom.followTarget = null;
+          try {
+            img.setPointerCapture(e.pointerId);
+          } catch (err) {}
+        }
+      }
+
+      function onPointerMove(e) {
+        if (zoom.pointers.has(e.pointerId)) {
+          const p = zoom.pointers.get(e.pointerId);
+          p.x = e.clientX;
+          p.y = e.clientY;
+
+          if (zoom.pinch) {
+            updatePinch();
+            e.preventDefault();
+            return;
+          }
+
+          if (zoom.drag && zoom.drag.id === e.pointerId) {
+            const dx = e.clientX - zoom.drag.startX;
+            const dy = e.clientY - zoom.drag.startY;
+            if (
+              !zoom.drag.moved &&
+              Math.max(Math.abs(dx), Math.abs(dy)) < 4
+            ) {
+              return;
+            }
+            if (!zoom.drag.moved) {
+              zoom.drag.moved = true;
+              zoom.img.classList.add("b-xpopup-image__img_dragging");
+            }
+            zoom.x = zoom.drag.originX + dx;
+            zoom.y = zoom.drag.originY + dy;
+            win._clampZoom(zoom, win._getZoomGeometry(zoom.img));
+            win._applyZoomTransform(zoom.img, zoom);
+            e.preventDefault();
+          }
+          return;
+        }
+
+        // Следование за курсором (мышь/перо, без нажатия) при переполнении
+        if (
+          e.pointerType === "touch" ||
+          zoom.scale <= 1.001 ||
+          zoom.pointers.size > 0 ||
+          zoom.pinch ||
+          zoom.drag ||
+          (e.buttons & 1) !== 0 ||
+          !zoom.img ||
+          !document.body.contains(zoom.img)
+        ) {
+          return;
+        }
+        if (
+          e.target &&
+          e.target.closest &&
+          e.target.closest(
+            ".b-xpopup__arrow, .b-xpopup__close, .b-xpopup__image-actions",
+          )
+        ) {
+          return;
+        }
+
+        const geom = win._getZoomGeometry(zoom.img);
+        const maxX = Math.max(
+          0,
+          (geom.baseW * zoom.scale - geom.layerW) / 2,
+        );
+        const maxY = Math.max(
+          0,
+          (geom.baseH * zoom.scale - geom.layerH) / 2,
+        );
+        if (maxX === 0 && maxY === 0) return;
+
+        const nx = Math.max(
+          -1,
+          Math.min(1, (e.clientX - geom.cx) / (geom.layerW / 2 || 1)),
+        );
+        const ny = Math.max(
+          -1,
+          Math.min(1, (e.clientY - geom.cy) / (geom.layerH / 2 || 1)),
+        );
+        // Курсор правее — показываем правую часть картинки (сдвиг влево)
+        scheduleFollow({ x: -nx * maxX, y: -ny * maxY });
+      }
+
+      function onPointerUp(e) {
+        if (!zoom.pointers.has(e.pointerId)) return;
+        const pointer = zoom.pointers.get(e.pointerId);
+        zoom.pointers.delete(e.pointerId);
+        try {
+          if (
+            pointer.img &&
+            pointer.img.hasPointerCapture &&
+            pointer.img.hasPointerCapture(e.pointerId)
+          ) {
+            pointer.img.releasePointerCapture(e.pointerId);
+          }
+        } catch (err) {}
+
+        const img = pointer.img;
+        zoom.img = img;
+        const moved = Math.hypot(
+          e.clientX - pointer.startX,
+          e.clientY - pointer.startY,
+        );
+
+        // Завершение pinch
+        if (zoom.pinch) {
+          zoom.pinch = null;
+          zoom.blockSwipeUntil = Date.now() + 150;
+          zoom.blockClickUntil = Date.now() + 150;
+          zoom.suppressDblClickUntil = Date.now() + 350;
+
+          if (zoom.pointers.size === 1 && zoom.scale > 1.001) {
+            // Один палец остался — продолжаем как перетаскивание
+            const entry = zoom.pointers.entries().next().value;
+            const id = entry[0];
+            const p = entry[1];
+            zoom.drag = {
+              id: id,
+              startX: p.x,
+              startY: p.y,
+              originX: zoom.x,
+              originY: zoom.y,
+              moved: true,
+            };
+            if (img) {
+              img.classList.add("b-xpopup-image__img_dragging");
+              try {
+                img.setPointerCapture(id);
+              } catch (err) {}
+            }
+          } else {
+            if (img) img.classList.remove("b-xpopup-image__img_dragging");
+            if (zoom.scale <= 1.001) {
+              win._resetImageZoom(el);
+            } else {
+              win._applyZoomState(el, zoom);
+            }
+          }
+          return;
+        }
+
+        // Завершение перетаскивания
+        if (zoom.drag) {
+          const drag = zoom.drag;
+          zoom.drag = null;
+          if (img) img.classList.remove("b-xpopup-image__img_dragging");
+          if (drag.moved) {
+            zoom.blockSwipeUntil = Date.now() + 150;
+            zoom.blockClickUntil = Date.now() + 150;
+            zoom.suppressDblClickUntil = Date.now() + 350;
+            return;
+          }
+        }
+
+        // Тап (для двойного тапа на тач-устройствах)
+        if (e.pointerType === "touch" && zoom.pointers.size === 0) {
+          if (moved > 10) {
+            zoom.lastTapTime = 0;
+            return;
+          }
+          handleTap(img, e.clientX, e.clientY);
+        }
+      }
+
+      function onPointerLeave(e) {
+        if (e.pointerType === "touch") return;
+        if (zoom.scale <= 1.001 || zoom.pointers.size > 0 || !zoom.img) return;
+        scheduleFollow({ x: 0, y: 0 });
+      }
+
+      // После перетаскивания/пинча гасим случайный click
+      // (например, чтобы не закрылся попап при closeOnContentClick)
+      function onClickCapture(e) {
+        if (zoom.blockClickUntil && Date.now() < zoom.blockClickUntil) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
+
+      function onWheel(e) {
+        if (!isZoomEnabled()) return;
+        const img =
+          e.target && e.target.closest
+            ? e.target.closest(".b-xpopup-image__img")
+            : null;
+        if (!img) return;
+        // Не мешаем активному touch-жесту
+        if (zoom.pointers.size > 0 || zoom.pinch) return;
+
+        e.preventDefault();
+        zoom.img = img;
+
+        const maxScale = win._getImageZoomScale(st.getCurrentWindow());
+        const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+        const factor = Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0015));
+        const prev = zoom.scale;
+        const next = Math.max(1, Math.min(maxScale, prev * factor));
+        if (Math.abs(next - prev) < 0.0005) return;
+
+        if (zoom.followRaf) {
+          cancelAnimationFrame(zoom.followRaf);
+          zoom.followRaf = null;
+        }
+        zoom.followTarget = null;
+        win._zoomTo(el, img, next, e.clientX, e.clientY);
+      }
+
+      // Двойной клик мышью по изображению
+      $container.on(
+        "dblclick.xpopupZoom",
+        ".b-xpopup-image__img",
+        function (e) {
+          if (!isZoomEnabled()) return;
+          const now = Date.now();
+          if (now < zoom.suppressDblClickUntil) return;
+          if (now - zoom.lastTouchTime < 700) return; // уже обработано как двойной тап
+          e.preventDefault();
+          e.stopPropagation();
+          win._zoomToggleAt(el, this, e.clientX, e.clientY);
+        },
+      );
+
+      // Кнопка-лупа в панели действий
+      $box.on(
+        "click.xpopupZoom",
+        ".b-xpopup__image-action_zoom",
+        function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!isZoomEnabled()) return;
+          const img = getZoomImg();
+          if (!img) return;
+          win._zoomToggleAt(el, img, null, null);
+        },
+      );
+
+      zoom.handlers = {
+        boxEl: boxEl,
+        wheel: onWheel,
+        pointerDown: onPointerDown,
+        pointerMove: onPointerMove,
+        pointerUp: onPointerUp,
+        pointerLeave: onPointerLeave,
+        click: onClickCapture,
+      };
+      boxEl.addEventListener("wheel", onWheel, { passive: false });
+      boxEl.addEventListener("pointerdown", onPointerDown, true);
+      boxEl.addEventListener("pointermove", onPointerMove, true);
+      boxEl.addEventListener("pointerup", onPointerUp, true);
+      boxEl.addEventListener("pointercancel", onPointerUp, true);
+      boxEl.addEventListener("pointerleave", onPointerLeave, true);
+      boxEl.addEventListener("click", onClickCapture, true);
     }
 
     /**
@@ -1132,6 +1801,16 @@
       // Переключаем текущее активное окно
       st.setCurWindow(winData.id);
 
+      // При смене изображения (или перерисовке окна) сбрасываем зум.
+      // Если бокс изначально открывался не с изображением, зум-обработчики
+      // могли не создаться — инициализируем их для image-контента.
+      if (winData.opts.type === "image") {
+        win._resetImageZoom(el);
+        if (el.$box && !el._zoom) {
+          win._initImageZoom();
+        }
+      }
+
       // Вставка контента
       win._setContent(winData, oldWinData);
       win._updateBoxSize();
@@ -1314,10 +1993,22 @@
       }
 
       // ===================================================================
-      // Кнопки действий для изображений (share, download)
+      // Кнопки действий для изображений (zoom, share, download)
       // ===================================================================
       if (el.$imageActions) {
         let actionsHtml = "";
+
+        const zoomScale = win._getImageZoomScale(winData);
+        const showZoom =
+          zoomScale > 1 && winData.opts.imageZoomAction !== "none";
+
+        if (showZoom) {
+          const iconTitle = xpopupApi.t("Label__ZoomIn", null, winData);
+          actionsHtml +=
+            '<a href="javascript:void(0);" role="button" aria-pressed="false" class="b-xpopup__image-action b-xpopup__image-action_zoom b-xpopup-option_close_off" title="' +
+            iconTitle +
+            '"></a>';
+        }
 
         const shareAction = winData.opts.imageShareAction || "auto";
         let showShare = false;
@@ -1817,6 +2508,8 @@
     _updateBoxSize() {
       //Если размер окна изменился, необходимо пересчитать размер popup
       this._updateContainerSizes();
+      // Если изображение увеличено — пересчитываем границы панорамирования
+      this._refreshImageZoom();
     }
 
     // Check to close popup or not
@@ -2559,6 +3252,8 @@
             "galleryLoop",
             "imageShareAction",
             "imageDownloadAction",
+            "imageZoomScale",
+            "imageZoomAction",
             "modal",
             "preloader",
             "bodyScrollable",
