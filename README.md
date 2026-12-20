@@ -19,7 +19,7 @@
 - **Кнопка «Назад»** — возврат к родительскому окну
 - **Независимые боксы** — несколько параллельных боксов с разными скинами
 - **Модальные цепочки** — нельзя закрыть кликом на фон
-- **Программное управление** — `close()`, `back()`, `isOpen()`
+- **Программное управление** — `open()` возвращает id окна, `update()` обновляет контент и опции текущего окна или по id, `getCurrentWindow()`/`getWindow()`/`getWindows()`, `close()`, `back()`, `isOpen()`
 
 ### 🎨 Скины и темы
 - **8 встроенных скинов**: default, vk, strong, lite, ios, material3, ya, gos
@@ -108,6 +108,16 @@ $.xpopup.open({
     headerCaption: 'Заголовок окна',
     content: '#my-hidden-content'
 });
+
+// Открыть окно с собственным id и получить обновлённые данные окна
+const id = $.xpopup.open({
+    id: 'product-window',
+    type: 'inline',
+    headerCaption: 'Товар',
+    content: '#product-content'
+});
+$.xpopup.update({ headerCaption: 'Товар — обновлено' });
+$.xpopup.update({ html: '<div>Новый контент</div>' }, id);
 
 // Закрыть
 $.xpopup.close();

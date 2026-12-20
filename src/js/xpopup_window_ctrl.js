@@ -17,6 +17,10 @@
     return String(a) === String(b);
   }
 
+  function _hasOwn(obj, key) {
+    return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
   /**
    * Public functions
    */
@@ -1492,8 +1496,14 @@
     _buildWindowResultOptions(windowData) {
       let o = {};
 
-      //Если появились опции contentOptions или ajaxResponseOptions, то необходимо перестроить o
-      if (windowData.contentOptions || windowData.ajaxResponseOptions) {
+      //Если появились опции contentOptions/ajaxResponseOptions/overrideOptions,
+      //то необходимо перестроить o. overrideOptions — изменения из публичного
+      //API update(); имеют наивысший приоритет.
+      if (
+        windowData.contentOptions ||
+        windowData.ajaxResponseOptions ||
+        windowData.overrideOptions
+      ) {
         o = {
           // ,$.xpopup.defaults
           // ,windowData.pluginDefaults
@@ -1503,6 +1513,7 @@
           ...windowData.ajaxResponseOptions,
           ...windowData.contentOptions,
           ...windowData.triggerOptions,
+          ...windowData.overrideOptions,
         };
       } else {
         o = windowData.opts;
@@ -1978,7 +1989,7 @@
     _setContent(winData, oldWinData) {
       const win = this;
       const st = win.getStorage();
-      const el = st.getElements(winData);
+      const el = st.getElements();
 
       const newContent = winData.opts.html;
 
@@ -2211,6 +2222,52 @@
       // ===================================================================
       el.$container.find(".b-xpopup-action").xpopup();
 
+      win._applyBoxOptionClasses(winData, el);
+
+      $.xpopup.emit($.xpopup.EVENT_WINDOW_CHANGE_AFTER);
+
+      // ===================================================================
+      // HISTORY API
+      // ===================================================================
+      if (winData.opts.changeUrl) {
+        let hash = [];
+        Object.keys(winData.initial).forEach(function (key) {
+          const value = winData.initial[key];
+          const type = typeof value;
+          if (type === "object" || type === "array") return;
+
+          hash.push(key + ":" + encodeURIComponent(value));
+        });
+
+        if (hash.length > 0) {
+          if (!winData._oldDocumentUrl) {
+            winData._oldDocumentUrl = location.toString();
+            winData._oldDocumentTitle = document.title;
+          }
+
+          const hashStr = "#xpopup=" + hash.join(",");
+
+          const histApi = xpopupUtils.getHistoryApi();
+          if (histApi) {
+            const title = document.title + ":" + winData.opts.headerCaption;
+            if (winData.opts.changeUrlHistory && hashStr !== location.hash)
+              histApi.pushState("", title, hashStr);
+            else histApi.replaceState("", title, hashStr);
+            xpopupApi._knownHistoryLength = histApi.length;
+          } else {
+            location.hash = hashStr;
+          }
+        }
+      }
+    }
+
+    /**
+     * Обновляет классы скина/опций/анимаций на элементов бокса.
+     * Вынесено из _setContent, чтобы обновлять опции без перерисовки контента.
+     */
+    _applyBoxOptionClasses(winData, el) {
+      const win = this;
+
       // ===================================================================
       // Обновление классов скина и опций
       // ===================================================================
@@ -2330,41 +2387,181 @@
             : "b-xpopup__bg--blur_true",
         );
 
+    }
+
+    /**
+     * Освобождает контент/ресурсы окна перед заменой контента при update().
+     */
+    _cleanupWindowContent(winData, oldType) {
+      const st = this.getStorage();
+      const el = st.getElements();
+
+      if (winData._req && typeof winData._req.abort === "function") {
+        winData._req.abort();
+      }
+      delete winData._req;
+
+      if (winData.$img) {
+        winData.$img.off(".xpopup_loader");
+        if (winData.$img[0]) {
+          winData.$img[0].src = "";
+        }
+        winData.$img.remove();
+        winData.$img = null;
+      }
+
+      const plugin = $.xpopup.pluginGetContentTypePlugin(oldType);
+      if (plugin && typeof plugin.disposeContent === "function") {
+        plugin.disposeContent(winData, el);
+      }
+    }
+
+    /**
+     * Применяет изменённые опции к уже открытому текущему окну без
+     * перерисовки/потери DOM-состояния контента (форм, видео и т.п.).
+     */
+    _refreshWindowOptions(winData) {
+      const st = this.getStorage();
+      const el = st.getElements();
+      const win = this;
+
+      $.xpopup.emit($.xpopup.EVENT_WINDOW_CHANGE_BEFORE);
+
+      el.$box.removeClass("b-xpopup_has-sticked");
+      el.$headerContainer.removeClass("_sticked b-xpopup-stick-top");
+      el.$container.removeClass("_header-sticked");
+
+      if (winData.opts.bodyScrollable) {
+        el.$boxHtmlContainer.addClass("b-html-xpopup_scrollable");
+      } else {
+        el.$boxHtmlContainer.removeClass("b-html-xpopup_scrollable");
+      }
+
+      const hasHeader = win._buildHeader(el.$headerContainer);
+      if (hasHeader) {
+        el.$box.addClass("b-xpopup_has-header_true");
+        el.$box.removeClass("b-xpopup_has-header_false");
+      } else {
+        el.$box.addClass("b-xpopup_has-header_false");
+        el.$box.removeClass("b-xpopup_has-header_true");
+      }
+
+      const hasFooter = win._buildFooter(el.$footerContainer);
+      if (hasFooter) {
+        el.$box.addClass("b-xpopup_has-footer_true");
+        el.$box.removeClass("b-xpopup_has-footer_false");
+      } else {
+        el.$box.addClass("b-xpopup_has-footer_false");
+        el.$box.removeClass("b-xpopup_has-footer_true");
+      }
+
+      win._applyBoxOptionClasses(winData, el);
+
+      // Активируем действия в перестроенных шапке/подвале
+      el.$container.find(".b-xpopup-action").xpopup();
+
+      win._updateBoxSize();
+
       $.xpopup.emit($.xpopup.EVENT_WINDOW_CHANGE_AFTER);
+    }
 
-      // ===================================================================
-      // HISTORY API
-      // ===================================================================
-      if (winData.opts.changeUrl) {
-        let hash = [];
-        Object.keys(winData.initial).forEach(function (key) {
-          const value = winData.initial[key];
-          const type = typeof value;
-          if (type === "object" || type === "array") return;
+    /**
+     * Обновляет опции и/или контент конкретного окна.
+     * Для текущего окна активного бокса изменение применяется сразу.
+     * Для фонового (не текущего) окна данные сохраняются и будут
+     * использованы при следующем показе окна.
+     *
+     * @param {object} winData данные целевого окна
+     * @param {object} options новые опции/контент
+     * @returns {object} обновлённые winData
+     */
+    updateWindow(winData, options) {
+      if (!winData || !winData.opts) return null;
+      const st = this.getStorage();
+      if (!options || typeof options !== "object") {
+        options = {};
+      }
+      if (Object.keys(options).length === 0) {
+        return winData;
+      }
 
-          hash.push(key + ":" + encodeURIComponent(value));
-        });
+      const oldType = winData.opts.type;
+      const hasHtml = _hasOwn(options, "html");
+      const contentChanged =
+        _hasOwn(options, "content") || hasHtml || _hasOwn(options, "type");
 
-        if (hash.length > 0) {
-          if (!winData._oldDocumentUrl) {
-            winData._oldDocumentUrl = location.toString();
-            winData._oldDocumentTitle = document.title;
-          }
+      const currentWin = st.getCurrentWindow();
+      const isCurrent = !!currentWin && _isSameId(currentWin.id, winData.id);
 
-          const hashStr = "#xpopup=" + hash.join(",");
+      // Сохраняем изменения отдельным слоем с наивысшим приоритетом,
+      // чтобы _rebuildWindowData() не затёр их старыми слоями.
+      winData.overrideOptions = {
+        ...(winData.overrideOptions || {}),
+        ...options,
+      };
 
-          const histApi = xpopupUtils.getHistoryApi();
-          if (histApi) {
-            const title = document.title + ":" + winData.opts.headerCaption;
-            if (winData.opts.changeUrlHistory && hashStr !== location.hash)
-              histApi.pushState("", title, hashStr);
-            else histApi.replaceState("", title, hashStr);
-            xpopupApi._knownHistoryLength = histApi.length;
-          } else {
-            location.hash = hashStr;
-          }
+      if (hasHtml) {
+        if (!_hasOwn(options, "content")) {
+          delete winData.overrideOptions.content;
+        }
+        winData.opts.html = options.html;
+        delete winData.ajaxResponseOptions;
+        delete winData.contentOptions;
+      } else if (_hasOwn(options, "content")) {
+        delete winData.overrideOptions.html;
+        delete winData.opts.html;
+        delete winData.ajaxResponseOptions;
+        delete winData.contentOptions;
+        if (winData.passedOptions) delete winData.passedOptions.html;
+        if (winData.triggerOptions) delete winData.triggerOptions.html;
+      } else if (_hasOwn(options, "type")) {
+        delete winData.opts.html;
+        delete winData.ajaxResponseOptions;
+        delete winData.contentOptions;
+        if (winData.passedOptions) delete winData.passedOptions.html;
+        if (winData.triggerOptions) delete winData.triggerOptions.html;
+      }
+
+      // При смене типа контента применяем defaults плагина нового типа
+      // (например, markup для iframe/image) и пересобираем базовые опции,
+      // чтобы не унаследовать defaults предыдущего плагина.
+      if (
+        _hasOwn(options, "type") &&
+        !_isSameId(options.type, oldType)
+      ) {
+        const newTypePlugin = $.xpopup.pluginGetContentTypePlugin(
+          options.type,
+        );
+        winData.pluginDefaults =
+          (newTypePlugin && newTypePlugin.defaults) || {};
+        winData.opts = {
+          ...$.xpopup.defaults,
+          ...winData.pluginDefaults,
+          ...winData.autoDetectedOptions,
+          ...winData.passedOptions,
+          ...winData.triggerOptions,
+        };
+      }
+
+      delete winData._cachedContentSize;
+      delete winData._isFixedSize;
+
+      if (contentChanged && isCurrent) {
+        this._cleanupWindowContent(winData, oldType);
+      }
+
+      this._rebuildWindowData(winData);
+
+      if (isCurrent) {
+        if (contentChanged) {
+          st.setBoxNewWindow(winData.id);
+          this.fetchContent();
+        } else {
+          this._refreshWindowOptions(winData);
         }
       }
+
+      return winData;
     }
 
     /**

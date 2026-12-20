@@ -122,6 +122,10 @@
         url: winData.opts.content,
         data: reqData,
         success: function (data, textStatus, jqXHR) {
+          // Запрос устарел (окно закрыли или контент обновили повторно)
+          if (textStatus === "abort") return;
+          if (winData._req && winData._req !== jqXHR) return;
+
           const temp = {
             response: data,
             xhr: jqXHR,
@@ -152,6 +156,10 @@
           });
         },
         error: function (jqXHR, textStatus, errorThrown) {
+          // Отменённый запрос не должен рисовать ошибку в окне
+          if (textStatus === "abort") return;
+          if (winData._req && winData._req !== jqXHR) return;
+
           const errMsg = xpopupApi.t(
             "Msg__Failed_to_load_Xurl",
             { "%url": winData.opts.content },

@@ -521,7 +521,7 @@
         if (this.isDebug()) {
           console.warn("XPopup.open(): window_ctrl plugin is not registered");
         }
-        return;
+        return null;
       }
 
       // Новое открытие отменяет отложенное «закрыть всё»
@@ -538,14 +538,36 @@
       let winData;
 
       options = options || {};
+      const hasNewWindowSource =
+        Object.prototype.hasOwnProperty.call(options, "content") ||
+        Object.prototype.hasOwnProperty.call(options, "html") ||
+        Object.prototype.hasOwnProperty.call(options, "type");
+
       if (options.id) {
         //Откроем окно, которое уже есть в кэше (например, для работы кнопки Back)
         winData = st.getBoxWindow(options.id);
         if (winData) {
-          //Удалим результат предыдущего рендера, чтобы сформировать окно заново
-          delete winData.opts.html;
+          // Если контент был обновлён программно через update({ html }),
+          // сохраняем его. Иначе удаляем результат предыдущего рендера,
+          // чтобы сформировать окно заново из источника.
+          const overrideOptions = winData.overrideOptions;
+          const hasOverrideHtml =
+            overrideOptions &&
+            Object.prototype.hasOwnProperty.call(overrideOptions, "html") &&
+            overrideOptions.html !== null &&
+            overrideOptions.html !== undefined;
+          if (hasOverrideHtml) {
+            winData.opts.html = overrideOptions.html;
+          } else {
+            delete winData.opts.html;
+          }
         }
-      } else {
+        // Если окна с таким id ещё нет, но переданы content/html/type —
+        // создадим новое окно с указанным id (см. ниже). Вызов только с
+        // { id } для несуществующего окна по-прежнему считается ошибкой.
+      }
+
+      if (!winData && (!options.id || hasNewWindowSource)) {
         //Добавим данные окна в стэк
         if (triggerEl) {
           //triggerEl должен быть объектом HTMLElement.
@@ -585,6 +607,7 @@
         if (!this.isOpen()) {
           xpopupApi.emit(xpopupApi.EVENT_BOX_OPEN_BEFORE);
         }
+        return winData.id;
       } else {
         const msg = xpopupApi.t(
           "Msg__Incorrect_data_to_open_the_window",
@@ -593,6 +616,105 @@
         );
         throw new SyntaxError(msg);
       }
+    }
+
+    /**
+     * Обновляет опции и/или контент текущего окна либо окна по его id.
+     *
+     * @param {object} options Новые опции/контент окна:
+     *   - content — новый источник контента (селектор inline, URL для ajax/image/iframe)
+     *   - html — готовый HTML/DOM/jQuery для немедленного отображения
+     *   - любые другие опции окна (headerCaption, skin, width, ...)
+     * @param {string|number} [windowId] id окна; если не указан — текущее окно
+     * @returns {object|null} обновлённые данные окна (winData) или null
+     */
+    update(options, windowId, boxId) {
+      // Поддерживаем также вызов update(windowId, options)
+      if (
+        (typeof options === "string" || typeof options === "number") &&
+        windowId &&
+        typeof windowId === "object"
+      ) {
+        const tmp = options;
+        options = windowId;
+        windowId = tmp;
+      }
+
+      if (!options || typeof options !== "object") {
+        if (this.isDebug()) {
+          console.warn("XPopup.update(): options must be an object");
+        }
+        return null;
+      }
+
+      // id и boxId окна не меняются через update(): копируем опции,
+      // чтобы не мутировать объект вызывающего кода.
+      options = { ...options };
+      delete options.id;
+      delete options.boxId;
+      if (
+        Object.prototype.hasOwnProperty.call(options, "html") &&
+        (options.html === null || options.html === undefined)
+      ) {
+        delete options.html;
+      }
+      if (Object.keys(options).length === 0) {
+        return null;
+      }
+
+      const st = this.getStorage();
+      const winCtrl = this.getWindowCtrl();
+      if (!winCtrl || typeof winCtrl.updateWindow !== "function") {
+        if (this.isDebug()) {
+          console.warn("XPopup.update(): window_ctrl plugin is not registered");
+        }
+        return null;
+      }
+
+      let winData = null;
+      if (windowId !== null && windowId !== undefined && windowId !== "") {
+        const found = st.findWindow(windowId, boxId);
+        winData = found ? found.winData : null;
+        if (!winData) {
+          if (this.isDebug()) {
+            console.warn("XPopup.update(): window not found:", windowId);
+          }
+          return null;
+        }
+      } else {
+        winData = st.getCurrentWindow();
+        if (!winData) {
+          if (this.isDebug()) {
+            console.warn("XPopup.update(): there is no open window");
+          }
+          return null;
+        }
+      }
+
+      return winCtrl.updateWindow(winData, options);
+    }
+
+    /**
+     * Возвращает данные текущего активного окна или null.
+     */
+    getCurrentWindow(boxId) {
+      return this.getStorage().getCurrentWindow(boxId);
+    }
+
+    /**
+     * Возвращает данные окна по id (ищет в активном, а затем в остальных боксах).
+     * Необязательный boxId ограничивает поиск указанным боксом.
+     */
+    getWindow(id, boxId) {
+      const found = this.getStorage().findWindow(id, boxId);
+      return found ? found.winData : null;
+    }
+
+    /**
+     * Возвращает массив окон активного бокса (или бокса boxId).
+     */
+    getWindows(boxId) {
+      return this.getStorage().getWindows(boxId);
     }
 
     closeWindow() {

@@ -19,13 +19,13 @@
       this._boxes = [];
     }
 
-    getElements() {
-      const elements = this.getBox().elements;
+    getElements(boxId) {
+      const elements = this.getBox(boxId).elements;
       return elements;
     }
 
-    clearElements() {
-      let boxData = this.getBox();
+    clearElements(boxId) {
+      let boxData = this.getBox(boxId);
       // Очищаем объект на месте, чтобы не ломать ссылки клиентского кода
       // на результат st.getElements().
       Object.keys(boxData.elements).forEach(function (key) {
@@ -33,18 +33,19 @@
       });
     }
 
-    setBoxNewWindow(id) {
-      this.getBox().newWindowId = id;
+    setBoxNewWindow(id, boxId) {
+      this.getBox(boxId).newWindowId = id;
     }
 
-    getBoxNewWindow() {
-      const id = this.getBox().newWindowId;
-      const win = this.findBoxWindows({ id: id })[0];
+    getBoxNewWindow(boxId) {
+      const box = this.getBox(boxId);
+      const id = box.newWindowId;
+      const win = this.findBoxWindows({ id: id }, box.id)[0];
       return win;
     }
 
-    setCurWindow(id) {
-      this.getBox().curWindowId = id;
+    setCurWindow(id, boxId) {
+      this.getBox(boxId).curWindowId = id;
     }
 
     activateBox(boxId) {
@@ -194,11 +195,52 @@
       return win;
     }
 
-    getCurrentWindow() {
-      const boxData = this.getBox();
+    getCurrentWindow(boxId) {
+      const boxData = this.getBox(boxId);
       const id = boxData.curWindowId;
       const win = this.findBoxWindows({ id: id }, boxData.id)[0];
-      return win;
+      return win || null;
+    }
+
+    /**
+     * Возвращает копию списка окон бокса (по умолчанию активного).
+     */
+    getWindows(boxId) {
+      const box = this.getBox(boxId);
+      return (box.windows || []).slice();
+    }
+
+    /**
+     * Ищет окно по id в указанном боксе, в активном боксе или во всех боксах.
+     * Возвращает объект { box, winData, index } либо null.
+     */
+    findWindow(id, boxId) {
+      if (id === null || id === undefined) return null;
+
+      const findInBox = (box) => {
+        if (!box || !Array.isArray(box.windows)) return null;
+        const index = box.windows.findIndex((item) =>
+          _isSameId(item.id, id),
+        );
+        if (index === -1) return null;
+        return { box: box, winData: box.windows[index], index: index };
+      };
+
+      if (typeof boxId !== "undefined") {
+        return findInBox(this.findBoxById(boxId));
+      }
+
+      const activeBox = this.findBoxById(this.activeBoxId);
+      const inActive = findInBox(activeBox);
+      if (inActive) return inActive;
+
+      for (let i = 0; i < this._boxes.length; i++) {
+        const box = this._boxes[i];
+        if (box === activeBox) continue;
+        const found = findInBox(box);
+        if (found) return found;
+      }
+      return null;
     }
 
     findBoxWindows(filters, boxId) {

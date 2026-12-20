@@ -281,3 +281,300 @@ test("autorun closes popup when navigating back past xpopup hash", async () => {
   );
   window.close();
 });
+
+test("open() returns window id and window getters expose winData", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop1" style="display:none">Hello</div>`,
+  });
+
+  const id = $.xpopup.open({
+    type: "inline",
+    content: "#pop1",
+    headerCaption: "One",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  assert.equal(typeof id, "string");
+  assert.ok(id.length > 0);
+  assert.equal($.xpopup.getCurrentWindow().id, id);
+  assert.equal($.xpopup.getWindow(id).id, id);
+  assert.equal($.xpopup.getWindow("missing-id"), null);
+  assert.equal($.xpopup.getWindows().length, 1);
+  assert.equal($.xpopup.getWindows()[0].id, id);
+
+  $.xpopup.close();
+  assert.equal($.xpopup.getCurrentWindow(), null);
+  assert.equal(window.document.querySelector("#pop1") !== null, true);
+});
+
+test("update() changes options without losing content DOM state", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop1" style="display:none"><input id="keep-input" value="initial"></div>`,
+  });
+
+  const id = $.xpopup.open({
+    type: "inline",
+    content: "#pop1",
+    headerCaption: "One",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  const input = window.document.querySelector("#keep-input");
+  input.value = "typed by user";
+
+  $.xpopup.update({
+    headerCaption: "Two",
+    skin: "vk",
+    footerActions: [{ text: "Закрыть", xtype: "close" }],
+  });
+
+  assert.equal($.xpopup.getWindow(id).opts.headerCaption, "Two");
+  assert.equal(
+    window.document
+      .querySelector(".b-xpopup__header-caption")
+      .textContent.trim(),
+    "Two",
+  );
+  assert.equal(
+    window.document.querySelector("#keep-input").value,
+    "typed by user",
+  );
+  assert.equal(
+    window.document
+      .querySelector(".b-xpopup__box")
+      .classList.contains("b-xpopup_skin_vk"),
+    true,
+  );
+  assert.ok(window.document.querySelector(".b-xpopup__footer"));
+
+  $.xpopup.close();
+});
+
+test("update() replaces inline content and restores previous inline node", () => {
+  const { window, $ } = createEnv({
+    body: `
+      <div id="pop1" style="display:none">First content</div>
+      <div id="pop2" style="display:none">Second content</div>
+    `,
+  });
+
+  const id = $.xpopup.open({
+    type: "inline",
+    content: "#pop1",
+    headerCaption: "Inline",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content").textContent.trim(),
+    "First content",
+  );
+
+  $.xpopup.update({ content: "#pop2" });
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content").textContent.trim(),
+    "Second content",
+  );
+  assert.equal(
+    window.document.querySelector(".b-x-popup__content #pop1"),
+    null,
+  );
+  // Старый inline-узел возвращён на исходное место в документе
+  assert.ok(window.document.querySelector("body > #pop1"));
+  assert.equal($.xpopup.getWindow(id).opts.content, "#pop2");
+
+  $.xpopup.update({ html: '<div class="raw-html">Raw HTML content</div>' });
+  assert.equal(
+    window.document.querySelector(".b-x-popup__content .raw-html")
+      ?.textContent,
+    undefined,
+  );
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content .raw-html").textContent,
+    "Raw HTML content",
+  );
+  // #pop2 тоже возвращён в документ после замены на raw HTML
+  assert.ok(window.document.querySelector("body > #pop2"));
+
+  $.xpopup.close();
+  assert.ok(window.document.querySelector("body > #pop1"));
+  assert.ok(window.document.querySelector("body > #pop2"));
+});
+
+test("update() updates content of a background window by id", () => {
+  const { window, $ } = createEnv({
+    body: `
+      <div id="parent1" style="display:none">Parent 1</div>
+      <div id="parent2" style="display:none">Parent 2</div>
+      <div id="child" style="display:none">Child</div>
+    `,
+  });
+
+  const parentId = $.xpopup.open({
+    id: "api-parent",
+    type: "inline",
+    content: "#parent1",
+    headerCaption: "Parent",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.equal(parentId, "api-parent");
+
+  const childId = $.xpopup.open({
+    type: "inline",
+    content: "#child",
+    headerCaption: "Child",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.notEqual(childId, parentId);
+  assert.equal($.xpopup.getCurrentWindow().id, childId);
+
+  // Фоновое (не текущее) окно обновляем по id
+  const updated = $.xpopup.update(
+    { headerCaption: "Parent updated", content: "#parent2" },
+    parentId,
+  );
+  assert.equal(updated.id, parentId);
+  assert.equal($.xpopup.getWindow(parentId).opts.headerCaption, "Parent updated");
+  // Текущее окно осталось прежним
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content").textContent.trim(),
+    "Child",
+  );
+
+  $.xpopup.back();
+  assert.equal($.xpopup.getCurrentWindow().id, parentId);
+  assert.equal(
+    window.document
+      .querySelector(".b-xpopup__header-caption")
+      .textContent.trim(),
+    "Parent updated",
+  );
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content").textContent.trim(),
+    "Parent 2",
+  );
+
+  $.xpopup.close();
+});
+
+test("update() reloads iframe content source and supports id-first call", () => {
+  const { window, $ } = createEnv();
+
+  const id = $.xpopup.open({
+    type: "iframe",
+    content: "https://example.com/first",
+    headerCaption: "Frame",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  $.xpopup.update(id, { content: "https://example.com/second" });
+
+  assert.equal(
+    window.document
+      .querySelector(".b-xpopup__content iframe")
+      .getAttribute("src"),
+    "https://example.com/second",
+  );
+
+  assert.equal($.xpopup.update({ content: "x" }, "unknown-id"), null);
+  assert.equal($.xpopup.update(null), null);
+
+  $.xpopup.close();
+});
+
+test("update() reloads AJAX content and ignores stale responses", async () => {
+  const { window, $ } = createEnv();
+
+  const calls = [];
+  $.ajax = (opts) => {
+    const req = {
+      opts,
+      aborted: false,
+      abort() {
+        this.aborted = true;
+      },
+    };
+    calls.push(req);
+    return req;
+  };
+
+  const id = $.xpopup.open({
+    type: "ajax",
+    content: "https://example.com/first",
+    headerCaption: "AJAX",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  assert.equal(calls.length, 1);
+
+  $.xpopup.update({ content: "https://example.com/second" });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].aborted, true);
+  assert.equal(calls[1].opts.url, "https://example.com/second");
+
+  // Запоздалый ответ старого запроса не должен затирать новый контент
+  calls[0].opts.success("<div class='ajax-first'>Stale</div>", "success", calls[0]);
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content .ajax-first"),
+    null,
+  );
+
+  calls[1].opts.success("<div class='ajax-second'>Second</div>", "success", calls[1]);
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content .ajax-second")
+      .textContent,
+    "Second",
+  );
+  assert.equal($.xpopup.getWindow(id).opts.content, "https://example.com/second");
+
+  // Повторное обновление уже загруженного окна
+  $.xpopup.update({ content: "https://example.com/third" });
+  assert.equal(calls.length, 3);
+  calls[2].opts.success("<div class='ajax-third'>Third</div>", "success", calls[2]);
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content .ajax-third")
+      .textContent,
+    "Third",
+  );
+
+  $.xpopup.close();
+});
+
+test("update() changes content type and ignores unknown id-only open", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-type" style="display:none">Inline type</div>`,
+  });
+
+  const id = $.xpopup.open({
+    type: "inline",
+    content: "#pop-type",
+    headerCaption: "Type",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  $.xpopup.update({
+    type: "iframe",
+    content: "https://example.com/embed",
+  });
+
+  assert.ok(window.document.querySelector(".b-xpopup__content iframe"));
+  assert.equal($.xpopup.getWindow(id).opts.type, "iframe");
+  assert.ok(window.document.querySelector("body > #pop-type"));
+
+  $.xpopup.close();
+
+  assert.throws(
+    () => $.xpopup.open({ id: "missing-window" }),
+    (err) => err.name === "SyntaxError",
+  );
+  assert.equal($.xpopup.update({}), null);
+  assert.equal($.xpopup.update({ headerCaption: "x" }, "missing-window"), null);
+});
