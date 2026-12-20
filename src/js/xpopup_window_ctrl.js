@@ -8,6 +8,66 @@
   const $document = $(document);
   let _windowSeq = 0; //порядковый номер для генерации уникальных id окон
 
+  // Анимация изменения размеров окна (update/цепочки/смена опций)
+  const RESIZE_ANIMATION_DURATION = 280;
+  const RESIZE_ANIMATION_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+  const RESIZE_ANIMATION_MIN_DELTA = 1; // px: меньшие изменения не анимируем
+
+  function _prefersReducedMotion() {
+    return !!(
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function _cancelWaapi(animation) {
+    if (animation && typeof animation.cancel === "function") {
+      try {
+        animation.cancel();
+      } catch (e) {
+        /* анимация уже завершена или недоступна */
+      }
+    }
+  }
+
+  /** Текущее CSS-значение top (в px) с учётом активной WAAPI-анимации. */
+  function _getContainerTop(container) {
+    const top = parseFloat(window.getComputedStyle(container).top);
+    return Number.isFinite(top) ? top : 0;
+  }
+
+  /**
+   * Запускает WAAPI-анимацию элемента, отменяя предыдущую собственную
+   * анимацию этого слота. Возвращает объект Animation либо null.
+   */
+  function _startWaapi(el, key, target, keyframes, timing) {
+    _cancelWaapi(el[key]);
+    el[key] = null;
+
+    if (!target || typeof target.animate !== "function") {
+      return null;
+    }
+
+    let animation;
+    try {
+      animation = target.animate(keyframes, timing);
+    } catch (e) {
+      return null;
+    }
+
+    el[key] = animation;
+    const finished = animation && animation.finished;
+    if (finished && typeof finished.then === "function") {
+      // Держим ссылку актуальной. Обработчик также помечает Promise как
+      // обработанный, чтобы отмена не давала unhandled rejection.
+      const clear = function () {
+        if (el[key] === animation) el[key] = null;
+      };
+      finished.then(clear, clear);
+    }
+    return animation;
+  }
+
   /** Сравнивает id, допуская числовое и строковое представление одного значения. */
   function _isSameId(a, b) {
     if (a === b) return true;
@@ -209,6 +269,13 @@
           "_removeBoxElements:" + winData.boxId + "/ " + winData.id,
         );
 
+      // Останавливаем незавершённые анимации этого бокса
+      this._cancelResizeAnimation(el);
+      _cancelWaapi(el._boxAnim);
+      _cancelWaapi(el._bgAnim);
+      el._boxAnim = null;
+      el._bgAnim = null;
+
       // Очищаем нативные touchmove-обработчики (блокировка pull-to-refresh)
       if (el._touchMoveHandlers) {
         Object.keys(el._touchMoveHandlers).forEach(function (key) {
@@ -263,6 +330,9 @@
           cancelAnimationFrame(resizeTimer);
         }
         resizeTimer = requestAnimationFrame(function () {
+          // При ресайзе окна браузера размеры пересчитываются мгновенно:
+          // прерываем плавную анимацию, чтобы не спорить с новым layout.
+          win._cancelResizeAnimation(st.getElements());
           win._updateBoxSize();
           win._applyScrollbarCompensation();
           resizeTimer = null;
@@ -523,6 +593,13 @@
         // размеры по промежуточному пустому состоянию.
         const currentWinData = $.xpopup.getStorage().getCurrentWindow();
         if (currentWinData && currentWinData._updatingContent) {
+          return;
+        }
+
+        // Пока окно плавно меняет размер, ширина контента меняется каждый
+        // кадр. Не пересчитываем окно по промежуточным размерам — после
+        // завершения анимации размеры один раз синхронизируются.
+        if (el._resizeAnim) {
           return;
         }
 
@@ -1932,6 +2009,10 @@
         }
       }
 
+      // Запоминаем текущий визуальный размер окна до замены контента:
+      // от него начнётся плавная анимация в _updateContainerSizes().
+      win._captureResizeFrame(winData);
+
       // Вставка контента
       win._setContent(winData, oldWinData);
       delete winData._updatingContent;
@@ -1952,10 +2033,12 @@
         winData.opts.closeBtnType === "outside"
       ) {
         el.$closeBtn.css({ opacity: "0" }); //необходимо скрыть иконку пока анимация окна не завершится
-        boxAnimPromise.then(() => {
-          win._updateBoxSize();
-          el.$closeBtn.css({ opacity: "1" }); //анимация окна завершена, размеры определены, теперь иконку можно показывать
-        });
+        boxAnimPromise
+          .then(() => {
+            win._updateBoxSize();
+            el.$closeBtn.css({ opacity: "1" }); //анимация окна завершена, размеры определены, теперь иконку можно показывать
+          })
+          .catch(() => {});
       } else {
         win._updateBoxSize();
       }
@@ -2405,6 +2488,10 @@
       const st = this.getStorage();
       const el = st.getElements();
 
+      // Новый update() во время анимации размера отменяет её: окно
+      // фиксирует текущий (итоговый) размер, пока грузится новый контент.
+      this._cancelResizeAnimation(el);
+
       // Запоминаем высоту окна до очистки: пока грузится новый контент,
       // контейнер остаётся карточкой прежнего размера с лоадером по центру,
       // а не схлопывается до тонкой полоски. Размер сбросится при рендере
@@ -2448,6 +2535,9 @@
       const st = this.getStorage();
       const el = st.getElements();
       const win = this;
+
+      // Запоминаем размер до изменения шапки/подвала/опций
+      win._captureResizeFrame(winData);
 
       $.xpopup.emit($.xpopup.EVENT_WINDOW_CHANGE_BEFORE);
 
@@ -2673,6 +2763,9 @@
       }
 
       $.xpopup.emit($.xpopup.EVENT_BOX_CLOSE_BEFORE);
+
+      // Прерываем анимацию изменения размеров, если она ещё идёт
+      win._cancelResizeAnimation(el);
 
       const boxAnimPromise = win._updateBoxAnimation("box-close");
       const bgAnimPromise = win._updateBgAnimation("box-close");
@@ -2987,13 +3080,26 @@
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
       const el = st.getElements();
-      // debugger;
+
+      // На закрытии прежняя анимация (например, ещё идущее открытие) должна
+      // быть остановлена, даже если новая анимация отключена или недоступна.
+      // Иначе её fill:both может удерживать opacity поверх скрытия окна.
+      const stopOnClose = function () {
+        if (animationType === "box-close") {
+          _cancelWaapi(el._boxAnim);
+          el._boxAnim = null;
+        }
+      };
+
       if (!winData || !winData.opts.boxAnimation) {
+        stopOnClose();
         return null;
       }
 
-      //Если бокс уже открыт, то анимация 'box-open' не нужна
-      if (animationType === "box-open" && st.hasOpenBoxes()) {
+      // Анимация открытия нужна только при первом открытии этого бокса
+      // (статус 'opening'). При update/цепочке/«Назад» бокс уже 'opened'.
+      // Проверяем именно текущий бокс, чтобы независимые боксы анимировались.
+      if (animationType === "box-open" && st.getBox().status !== "opening") {
         return null;
       }
 
@@ -3003,7 +3109,18 @@
           ? el.$container.find(".b-xpopup-image__anim-layer")
           : el.$container;
 
-      if (!$target.length) return null;
+      if (!$target.length) {
+        stopOnClose();
+        return null;
+      }
+
+      if (
+        _prefersReducedMotion() ||
+        typeof $target[0].animate !== "function"
+      ) {
+        stopOnClose();
+        return null;
+      }
 
       // Определяем эффект
       const effectName =
@@ -3012,6 +3129,7 @@
           : winData.opts.boxAnimationClose;
 
       if (!effectName || effectName === "none") {
+        stopOnClose();
         return null;
       }
 
@@ -3066,6 +3184,7 @@
         if (xpopupApi.isDebug()) {
           console.warn("XPopup: unknown animation effect:", effectName);
         }
+        stopOnClose();
         return null;
       }
 
@@ -3093,11 +3212,37 @@
         fill: "both",
       };
 
-      // Запускаем анимацию
-      const animation = $target[0].animate(keyframes, timing);
+      // Если закрываем во время анимации открытия, стартуем с текущего
+      // визуального состояния, чтобы отмена предыдущей не давала скачка.
+      let startKeyframes = keyframes;
+      if (animationType === "box-close" && el._boxAnim) {
+        const cs = window.getComputedStyle($target[0]);
+        const first = { ...keyframes[0] };
+        const currentOpacity = parseFloat(cs.opacity);
+        if (Number.isFinite(currentOpacity)) {
+          first.opacity = currentOpacity;
+        }
+        if (
+          _hasOwn(first, "transform") &&
+          cs.transform &&
+          cs.transform !== "none"
+        ) {
+          first.transform = cs.transform;
+        }
+        startKeyframes = [first].concat(keyframes.slice(1));
+      }
+
+      // Запускаем анимацию, отменяя предыдущую анимацию этого слота
+      const animation = _startWaapi(
+        el,
+        "_boxAnim",
+        $target[0],
+        startKeyframes,
+        timing,
+      );
 
       // Возвращаем Promise, который резолвится после завершения
-      return animation.finished;
+      return animation && animation.finished ? animation.finished : null;
     }
 
     /**
@@ -3115,39 +3260,79 @@
         return null;
       }
 
-      //Если бокс уже открыт, то анимация 'box-open' не нужна
-      if (animationType === "box-open" && st.hasOpenBoxes()) {
+      // Анимация открытия нужна только при первом открытии текущего бокса
+      if (animationType === "box-open" && st.getBox().status !== "opening") {
         return null;
       }
 
+      const bgEl = el.$bg[0];
+      const canAnimate =
+        !!bgEl &&
+        typeof bgEl.animate === "function" &&
+        !_prefersReducedMotion();
+
+      // При прерывании предыдущей анимации фона (открытие ↔ закрытие)
+      // начинаем с текущей прозрачности, чтобы не было скачка.
+      let startOpacity = null;
+      if (el._bgAnim && bgEl) {
+        const currentOpacity = parseFloat(
+          window.getComputedStyle(bgEl).opacity,
+        );
+        if (Number.isFinite(currentOpacity)) {
+          startOpacity = currentOpacity;
+        }
+      }
+
       if (animationType === "box-open") {
-        if (!winData.opts.bgAnimation) {
+        if (!winData.opts.bgAnimation || !canAnimate) {
           // Без анимации — мгновенно показываем фон
+          _cancelWaapi(el._bgAnim);
+          el._bgAnim = null;
           el.$bg.css("opacity", 1);
           return null;
         }
         // С анимацией
-        const animation = el.$bg[0].animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: 300,
-          easing: "ease",
-          fill: "both",
-        });
-        return animation.finished;
+        const animation = _startWaapi(
+          el,
+          "_bgAnim",
+          bgEl,
+          [
+            { opacity: startOpacity !== null ? startOpacity : 0 },
+            { opacity: 1 },
+          ],
+          {
+            duration: 300,
+            easing: "ease",
+            fill: "both",
+          },
+        );
+        return animation && animation.finished ? animation.finished : null;
       }
 
       if (animationType === "box-close") {
-        if (!winData.opts.bgAnimation) {
+        if (!winData.opts.bgAnimation || !canAnimate) {
           // Без анимации — мгновенно скрываем фон
+          _cancelWaapi(el._bgAnim);
+          el._bgAnim = null;
           el.$bg.css("opacity", 0);
           return null;
         }
         // С анимацией
-        const animation = el.$bg[0].animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 200,
-          easing: "ease",
-          fill: "both",
-        });
-        return animation.finished;
+        const animation = _startWaapi(
+          el,
+          "_bgAnim",
+          bgEl,
+          [
+            { opacity: startOpacity !== null ? startOpacity : 1 },
+            { opacity: 0 },
+          ],
+          {
+            duration: 200,
+            easing: "ease",
+            fill: "both",
+          },
+        );
+        return animation && animation.finished ? animation.finished : null;
       }
 
       return null;
@@ -3624,6 +3809,7 @@
             "boxAnimation",
             "boxAnimationOpen",
             "boxAnimationClose",
+            "resizeAnimation",
             "bgAnimation",
             "closeBtnType",
             "closeOnBgClick",
@@ -3684,6 +3870,207 @@
       }
     }
 
+    /**
+     * Отменяет активную анимацию изменения размеров (окна и outside-кнопки).
+     * Ссылки обнуляем до cancel(), чтобы обработчик завершения не запускал
+     * финальный пересчёт для отменённой анимации.
+     */
+    _cancelResizeAnimation(el) {
+      el = el || this.getStorage().getElements();
+      if (!el) return;
+
+      const animation = el._resizeAnim;
+      const buttonAnimation = el._resizeBtnAnim;
+      el._resizeAnim = null;
+      el._resizeBtnAnim = null;
+      el._resizeFrom = null;
+      _cancelWaapi(animation);
+      _cancelWaapi(buttonAnimation);
+    }
+
+    /**
+     * Запоминает визуальный размер контейнера (и позицию outside-кнопки)
+     * перед намеренным изменением контента/опций (update, цепочки, «Назад»).
+     * Если анимация не положена, оставляет маркер: он отменит старую анимацию
+     * при следующем пересчёте.
+     */
+    _captureResizeFrame(winData) {
+      const st = this.getStorage();
+      const el = st.getElements();
+      const box = st.getBox();
+      const container = el && el.$container && el.$container[0];
+
+      el._resizeFrom = { eligible: false };
+
+      if (
+        !container ||
+        !box ||
+        box.status !== "opened" ||
+        !winData ||
+        !winData.opts ||
+        winData.opts.resizeAnimation === false ||
+        winData.opts.type === "image" ||
+        _prefersReducedMotion() ||
+        typeof container.animate !== "function"
+      ) {
+        return;
+      }
+
+      const rect = container.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
+
+      let closeBtn = null;
+      if (
+        el.$box &&
+        el.$box.length &&
+        el.$closeBtn &&
+        el.$closeBtn.length &&
+        el.$closeBtn.hasClass("b-xpopup__close_type_outside")
+      ) {
+        const btnEl = el.$closeBtn[0];
+        const btnRect = btnEl.getBoundingClientRect();
+        const boxRect = el.$box[0].getBoundingClientRect();
+        if (btnRect && boxRect && btnRect.width > 0 && btnRect.height > 0) {
+          closeBtn = {
+            left: btnRect.left - boxRect.left,
+            top: btnRect.top - boxRect.top,
+          };
+        } else if (
+          el._closeBtnPos &&
+          el._closeBtnPos.el === btnEl
+        ) {
+          // Во время загрузки контента кнопка скрыта статусом loading
+          // (.b-xpopup_status_loading .b-xpopup__close), поэтому её rect
+          // нулевой. Берём последнюю рассчитанную позицию относительно бокса.
+          closeBtn = {
+            left: el._closeBtnPos.left,
+            top: el._closeBtnPos.top,
+          };
+        }
+      }
+
+      el._resizeFrom = {
+        eligible: true,
+        container: container,
+        width: rect.width,
+        height: rect.height,
+        top: _getContainerTop(container),
+        closeBtn: closeBtn,
+      };
+    }
+
+    /**
+     * Запускает плавный переход контейнера от прежнего размера к новому.
+     * Стили уже итоговые, поэтому по завершении ничего восстанавливать не нужно.
+     * Для outside-кнопки, которая пересоздаётся при рендере шапки, двигаем
+     * новый элемент через CSS translate от прежней видимой позиции к финальной.
+     */
+    _startResizeAnimation(el, from, to, closeBtnMove) {
+      const container = el.$container && el.$container[0];
+      if (!container || typeof container.animate !== "function") {
+        return;
+      }
+
+      const previous = el._resizeAnim;
+      const previousBtn = el._resizeBtnAnim;
+      el._resizeAnim = null;
+      el._resizeBtnAnim = null;
+      _cancelWaapi(previous);
+      _cancelWaapi(previousBtn);
+
+      const timing = {
+        duration: RESIZE_ANIMATION_DURATION,
+        easing: RESIZE_ANIMATION_EASING,
+      };
+
+      let animation;
+      try {
+        animation = container.animate(
+          [
+            {
+              width: from.width + "px",
+              height: from.height + "px",
+              top: from.top + "px",
+              // В sizeMode 'auto' итоговый max-width равен ширине контента.
+              // Если окно уменьшается, он сразу обрезал бы старую ширину,
+              // поэтому на время анимации ведём и ограничения размера.
+              minWidth: from.width + "px",
+              maxWidth: from.width + "px",
+              minHeight: from.height + "px",
+              maxHeight: from.height + "px",
+            },
+            {
+              width: to.width + "px",
+              height: to.height + "px",
+              top: to.top + "px",
+              minWidth: to.width + "px",
+              maxWidth: to.width + "px",
+              minHeight: to.height + "px",
+              maxHeight: to.height + "px",
+            },
+          ],
+          timing,
+        );
+      } catch (e) {
+        return;
+      }
+
+      el._resizeAnim = animation;
+
+      if (
+        closeBtnMove &&
+        closeBtnMove.el &&
+        typeof closeBtnMove.el.animate === "function"
+      ) {
+        _startWaapi(
+          el,
+          "_resizeBtnAnim",
+          closeBtnMove.el,
+          [
+            {
+              translate: closeBtnMove.dx + "px " + closeBtnMove.dy + "px",
+            },
+            { translate: "0px 0px" },
+          ],
+          timing,
+        );
+      }
+
+      const finished = animation && animation.finished;
+      if (!finished || typeof finished.then !== "function") {
+        // Без Promise завершения не считаем анимацию активной
+        el._resizeAnim = null;
+        _cancelWaapi(animation);
+        _cancelWaapi(el._resizeBtnAnim);
+        el._resizeBtnAnim = null;
+        return;
+      }
+
+      const win = this;
+      finished.then(
+        function () {
+          if (el._resizeAnim !== animation) return;
+          el._resizeAnim = null;
+
+          const boxEl = el.$box && el.$box[0];
+          if (!boxEl || !boxEl.isConnected) return;
+
+          // Один финальный пересчёт без анимации: синхронизирует размеры
+          // на случай, если контент менялся во время движения окна.
+          win._updateBoxSize();
+          if (el.$contentContainer) {
+            el._lastContentWidth = el.$contentContainer.outerWidth();
+            el._lastContentHeight = el.$contentContainer.outerHeight();
+          }
+        },
+        function () {
+          /* отменённая анимация — ничего не делаем */
+        },
+      );
+    }
+
     _updateContainerSizes() {
       const win = this;
       const st = this.getStorage();
@@ -3695,6 +4082,26 @@
         // В этом случае никаких пересчетов делать не нужно.
         return;
       }
+
+      const fromFrame = el._resizeFrom || null;
+      el._resizeFrom = null;
+
+      // Побочный пересчёт во время активной анимации (ResizeObserver,
+      // повторный _updateBoxSize в _performRender) не должен сбрасывать
+      // стили и прерывать движение.
+      if (!fromFrame && el._resizeAnim) {
+        return;
+      }
+
+      // Намеренное обновление окна во время анимации: прерываем старую,
+      // чтобы новый переход стартовал с сохранённого визуального кадра.
+      if (fromFrame && el._resizeAnim) {
+        win._cancelResizeAnimation(el);
+      }
+
+      const canAnimateFrom =
+        !!(fromFrame && fromFrame.eligible) &&
+        fromFrame.container === el.$container[0];
 
       // ===================================================================
       // ВЫЧИСЛЕНИЕ БАЗОВЫХ РАЗМЕРОВ
@@ -3936,6 +4343,35 @@
       }
 
       // ===================================================================
+      // ПОДГОТОВКА АНИМАЦИИ ИЗМЕНЕНИЯ РАЗМЕРОВ
+      // Фиксируем итоговый rect и решаем, есть ли заметная разница.
+      // ===================================================================
+      let resizeTo = null;
+      if (canAnimateFrom) {
+        const containerEl = el.$container[0];
+        const toRect = containerEl.getBoundingClientRect();
+        const toTop = _getContainerTop(containerEl);
+        if (
+          toRect &&
+          toRect.width > 0 &&
+          toRect.height > 0 &&
+          (Math.abs(toRect.width - fromFrame.width) >=
+            RESIZE_ANIMATION_MIN_DELTA ||
+            Math.abs(toRect.height - fromFrame.height) >=
+              RESIZE_ANIMATION_MIN_DELTA ||
+            Math.abs(toTop - fromFrame.top) >= RESIZE_ANIMATION_MIN_DELTA)
+        ) {
+          resizeTo = {
+            width: toRect.width,
+            height: toRect.height,
+            top: toTop,
+          };
+        }
+      }
+
+      let closeBtnMove = null;
+
+      // ===================================================================
       // ОБНОВЛЕНИЕ ПОЗИЦИИ OUTSIDE-КНОПКИ ЗАКРЫТИЯ
       //
       // Алгоритм адаптивного позиционирования...
@@ -4021,6 +4457,49 @@
           "--xpopup__close_outside_left",
           posX + "px",
         );
+
+        // Аналитическая позиция кнопки относительно бокса (top/left из
+        // CSS-переменных с учётом transform). Нужна и во время загрузки,
+        // когда кнопка скрыта и её getBoundingClientRect() нулевой.
+        const xOffset = needTransformX ? -btnHalfSize : 0;
+        const yOffset = needTransformY ? -btnHalfSize : 0;
+        let newBtnLeft = posX + xOffset;
+        let newBtnTop = posY + yOffset;
+
+        const newBtnRect = el.$closeBtn[0].getBoundingClientRect();
+        const newBoxRect = el.$box[0].getBoundingClientRect();
+        if (
+          newBtnRect &&
+          newBoxRect &&
+          newBtnRect.width > 0 &&
+          newBtnRect.height > 0
+        ) {
+          newBtnLeft = newBtnRect.left - newBoxRect.left;
+          newBtnTop = newBtnRect.top - newBoxRect.top;
+        }
+
+        // Запоминаем рассчитанную позицию: пригодится, если кнопка
+        // снова окажется скрыта статусом loading во время обновления.
+        el._closeBtnPos = {
+          el: el.$closeBtn[0],
+          left: newBtnLeft,
+          top: newBtnTop,
+        };
+
+        // Сдвиг новой кнопки относительно её прежней позиции. Анимируется
+        // тем же timing-ом, что и контейнер, поэтому кнопка «едет» вместе
+        // с ним, даже если при перестройке шапки элемент пересоздан.
+        if (resizeTo && fromFrame.closeBtn) {
+          const dx = fromFrame.closeBtn.left - newBtnLeft;
+          const dy = fromFrame.closeBtn.top - newBtnTop;
+          if (Math.abs(dx) >= 0.5 || Math.abs(dy) >= 0.5) {
+            closeBtnMove = { el: el.$closeBtn[0], dx, dy };
+          }
+        }
+      }
+
+      if (resizeTo) {
+        win._startResizeAnimation(el, fromFrame, resizeTo, closeBtnMove);
       }
     }
 

@@ -48,7 +48,12 @@ function createEnv({
     });
   }
 
+  const resizeObservers = [];
   window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      resizeObservers.push(this);
+    }
     observe() {}
     unobserve() {}
     disconnect() {}
@@ -74,7 +79,26 @@ function createEnv({
     window.eval(source);
   }
 
-  return { dom, window, $ };
+  return { dom, window, $, resizeObservers };
+}
+
+function stubAnimations(window, { finish = () => Promise.resolve() } = {}) {
+  const calls = [];
+  window.Element.prototype.animate = function (keyframes, timing) {
+    const animation = {
+      target: this,
+      keyframes,
+      timing,
+      canceled: false,
+      cancel() {
+        this.canceled = true;
+      },
+      finished: finish(this),
+    };
+    calls.push(animation);
+    return animation;
+  };
+  return calls;
 }
 
 test("isPhone/isTablet are recomputed after viewport changes", () => {
@@ -448,6 +472,39 @@ test("chained inline windows replace previous content instead of appending", () 
   $.xpopup.close();
 });
 
+test("back() restores parent window opened with html option", () => {
+  const { window, $ } = createEnv();
+  const content = () =>
+    window.document.querySelector(".b-xpopup__content").textContent.trim();
+
+  const firstId = $.xpopup.open({
+    type: "inline",
+    headerCaption: "First",
+    html: '<div class="html-parent">Parent html</div>',
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  $.xpopup.open({
+    type: "inline",
+    headerCaption: "Second",
+    backBtn: true,
+    html: '<div class="html-child">Child html</div>',
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  assert.equal(content(), "Child html");
+
+  $.xpopup.back();
+  assert.equal($.xpopup.getCurrentWindow().id, firstId);
+  assert.equal(content(), "Parent html");
+
+  $.xpopup.close();
+});
+
 test("update() updates content of a background window by id", () => {
   const { window, $ } = createEnv({
     body: `
@@ -672,4 +729,535 @@ test("update() changes content type and ignores unknown id-only open", () => {
   );
   assert.equal($.xpopup.update({}), null);
   assert.equal($.xpopup.update({ headerCaption: "x" }, "missing-window"), null);
+});
+
+test("resizeAnimation animates update() size changes by default", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-resize" style="display:none">Old</div>`,
+  });
+  const calls = stubAnimations(window, {
+    finish: () => new Promise(() => {}),
+  });
+  const containerCalls = () =>
+    calls.filter((c) =>
+      c.target.classList.contains("b-xpopup__content-container"),
+    );
+
+  const originalCss = $.fn.css;
+  const originalOuterHeight = $.fn.outerHeight;
+  const hasNewContent = () =>
+    !!window.document.querySelector(".b-xpopup__content .resize-new");
+  $.fn.css = function (...args) {
+    if (
+      args.length === 1 &&
+      (args[0] === "padding-top" || args[0] === "padding-bottom") &&
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__box")
+    ) {
+      return "0px";
+    }
+    return originalCss.apply(this, args);
+  };
+  $.fn.outerHeight = function (...args) {
+    if (
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__content-container")
+    ) {
+      return hasNewContent() ? 200 : 120;
+    }
+    return originalOuterHeight.apply(this, args);
+  };
+
+  let container;
+  let oldTop;
+  try {
+    $.xpopup.open({
+      type: "inline",
+      content: "#pop-resize",
+      headerCaption: "Old",
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+
+    // Первое открытие не анимируется
+    assert.equal(containerCalls().length, 0);
+
+    container = window.document.querySelector(
+      ".b-xpopup__content-container",
+    );
+    oldTop = parseFloat(container.style.top);
+    assert.equal(oldTop, (window.innerHeight - 120) / 2);
+
+    const rectFor = (isNew) => ({
+      width: isNew ? 420 : 300,
+      height: isNew ? 200 : 120,
+      top: isNew ? 284 : 324,
+      left: 0,
+      right: isNew ? 420 : 300,
+      bottom: isNew ? 484 : 444,
+    });
+    container.getBoundingClientRect = () => rectFor(hasNewContent());
+
+    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+
+    assert.equal(containerCalls().length, 1);
+    const animation = containerCalls()[0];
+    const newTop = (window.innerHeight - 200) / 2;
+    assert.equal(animation.timing.duration, 280);
+    assert.equal(animation.timing.easing, "cubic-bezier(0.2, 0, 0, 1)");
+    assert.deepEqual(JSON.parse(JSON.stringify(animation.keyframes)), [
+      {
+        width: "300px",
+        height: "120px",
+        top: oldTop + "px",
+        minWidth: "300px",
+        maxWidth: "300px",
+        minHeight: "120px",
+        maxHeight: "120px",
+      },
+      {
+        width: "420px",
+        height: "200px",
+        top: newTop + "px",
+        minWidth: "420px",
+        maxWidth: "420px",
+        minHeight: "200px",
+        maxHeight: "200px",
+      },
+    ]);
+
+    // Закрытие прерывает анимацию
+    $.xpopup.close();
+    assert.equal(animation.canceled, true);
+    assert.equal(window.document.querySelector(".b-xpopup__box"), null);
+  } finally {
+    $.fn.css = originalCss;
+    $.fn.outerHeight = originalOuterHeight;
+    if ($.xpopup.isOpen()) {
+      $.xpopup.close();
+    }
+  }
+});
+
+test("resizeAnimation: false keeps instant resize on update()", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-resize-off" style="display:none">Old</div>`,
+  });
+  const calls = stubAnimations(window);
+  const containerCalls = () =>
+    calls.filter((c) =>
+      c.target.classList.contains("b-xpopup__content-container"),
+    );
+
+  const originalOuterHeight = $.fn.outerHeight;
+  const hasNewContent = () =>
+    !!window.document.querySelector(".b-xpopup__content .resize-new");
+  $.fn.outerHeight = function (...args) {
+    if (
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__content-container")
+    ) {
+      return hasNewContent() ? 200 : 120;
+    }
+    return originalOuterHeight.apply(this, args);
+  };
+
+  try {
+    $.xpopup.open({
+      type: "inline",
+      content: "#pop-resize-off",
+      headerCaption: "Old",
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    });
+
+    const container = window.document.querySelector(
+      ".b-xpopup__content-container",
+    );
+    container.getBoundingClientRect = () => ({
+      width: hasNewContent() ? 420 : 300,
+      height: hasNewContent() ? 200 : 120,
+      top: hasNewContent() ? 284 : 324,
+      left: 0,
+      right: 420,
+      bottom: 484,
+    });
+
+    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+
+    assert.equal(containerCalls().length, 0);
+  } finally {
+    $.fn.outerHeight = originalOuterHeight;
+    $.xpopup.close();
+  }
+});
+
+test("box opening animation works for independent boxes", () => {
+  const { window, $ } = createEnv();
+  const calls = stubAnimations(window);
+
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Box one</div>",
+    headerCaption: "One",
+    boxId: 1,
+    boxAnimationOpen: "fade-in",
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Box two</div>",
+    headerCaption: "Two",
+    boxId: 2,
+    boxAnimationOpen: "fade-in",
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  const boxAnimations = calls.filter((c) =>
+    c.target.classList.contains("b-xpopup__content-container"),
+  );
+  assert.equal(boxAnimations.length, 2);
+  assert.equal(boxAnimations[0].timing.duration, 300);
+  assert.equal(boxAnimations[1].timing.duration, 300);
+
+  $.xpopup.close();
+});
+
+test("prefers-reduced-motion disables opening and resize animations", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-reduced" style="display:none">Content</div>`,
+  });
+  const calls = stubAnimations(window);
+  window.matchMedia = (media) => ({
+    matches: media.includes("prefers-reduced-motion"),
+    media,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  });
+
+  $.xpopup.open({
+    type: "inline",
+    content: "#pop-reduced",
+    headerCaption: "Reduced",
+    bgAnimation: true,
+  });
+  $.xpopup.update({ html: "<div>Changed</div>" });
+
+  const containerCalls = calls.filter((c) =>
+    c.target.classList.contains("b-xpopup__content-container"),
+  );
+  assert.equal(containerCalls.length, 0);
+  $.xpopup.close();
+});
+
+test("resizeAnimation moves outside close button together with window", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-resize-outside" style="display:none">Old</div>`,
+  });
+  const calls = stubAnimations(window, {
+    finish: () => new Promise(() => {}),
+  });
+
+  const originalCss = $.fn.css;
+  const originalOuterHeight = $.fn.outerHeight;
+  const originalRect = window.Element.prototype.getBoundingClientRect;
+  const hasNewContent = () =>
+    !!window.document.querySelector(".b-xpopup__content .resize-new");
+
+  $.fn.css = function (...args) {
+    if (
+      args.length === 1 &&
+      (args[0] === "padding-top" || args[0] === "padding-bottom") &&
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__box")
+    ) {
+      return "0px";
+    }
+    return originalCss.apply(this, args);
+  };
+  $.fn.outerHeight = function (...args) {
+    if (
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__content-container")
+    ) {
+      return hasNewContent() ? 200 : 120;
+    }
+    return originalOuterHeight.apply(this, args);
+  };
+  window.Element.prototype.getBoundingClientRect = function () {
+    const isNew = hasNewContent();
+    if (this.classList && this.classList.contains("b-xpopup__box")) {
+      return {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        top: 0,
+        left: 0,
+        right: window.innerWidth,
+        bottom: window.innerHeight,
+      };
+    }
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__content-container")
+    ) {
+      return {
+        width: isNew ? 420 : 300,
+        height: isNew ? 200 : 120,
+        top: isNew ? 284 : 324,
+        left: 0,
+        right: isNew ? 420 : 300,
+        bottom: isNew ? 484 : 444,
+      };
+    }
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__close_type_outside")
+    ) {
+      return {
+        width: 30,
+        height: 30,
+        left: isNew ? 435 : 315,
+        top: isNew ? 50 : 90,
+        right: isNew ? 465 : 345,
+        bottom: isNew ? 80 : 120,
+      };
+    }
+    return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+  };
+
+  try {
+    $.xpopup.open({
+      type: "inline",
+      content: "#pop-resize-outside",
+      headerCaption: "Old",
+      closeBtnType: "outside",
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+
+    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+
+    const containerAnim = calls.find((c) =>
+      c.target.classList.contains("b-xpopup__content-container"),
+    );
+    const buttonAnim = calls.find((c) =>
+      c.target.classList.contains("b-xpopup__close_type_outside"),
+    );
+    assert.ok(containerAnim);
+    assert.ok(buttonAnim);
+    assert.equal(buttonAnim.timing.duration, 280);
+    assert.equal(buttonAnim.timing.easing, "cubic-bezier(0.2, 0, 0, 1)");
+    assert.deepEqual(JSON.parse(JSON.stringify(buttonAnim.keyframes)), [
+      { translate: "-120px 40px" },
+      { translate: "0px 0px" },
+    ]);
+  } finally {
+    window.Element.prototype.getBoundingClientRect = originalRect;
+    $.fn.css = originalCss;
+    $.fn.outerHeight = originalOuterHeight;
+    if ($.xpopup.isOpen()) {
+      $.xpopup.close();
+    }
+  }
+});
+
+test("resizeAnimation ignores ResizeObserver and cancels on window resize", async () => {
+  const { window, $, resizeObservers } = createEnv({
+    body: `<div id="pop-resize-ro" style="display:none">Old</div>`,
+  });
+  const calls = stubAnimations(window, {
+    finish: () => new Promise(() => {}),
+  });
+  const containerCalls = () =>
+    calls.filter((c) =>
+      c.target.classList.contains("b-xpopup__content-container"),
+    );
+
+  const originalCss = $.fn.css;
+  const originalOuterHeight = $.fn.outerHeight;
+  const hasNewContent = () =>
+    !!window.document.querySelector(".b-xpopup__content .resize-new");
+  $.fn.css = function (...args) {
+    if (
+      args.length === 1 &&
+      (args[0] === "padding-top" || args[0] === "padding-bottom") &&
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__box")
+    ) {
+      return "0px";
+    }
+    return originalCss.apply(this, args);
+  };
+  $.fn.outerHeight = function (...args) {
+    if (
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__content-container")
+    ) {
+      return hasNewContent() ? 200 : 120;
+    }
+    return originalOuterHeight.apply(this, args);
+  };
+
+  try {
+    $.xpopup.open({
+      type: "inline",
+      content: "#pop-resize-ro",
+      headerCaption: "Old",
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+
+    const container = window.document.querySelector(
+      ".b-xpopup__content-container",
+    );
+    container.getBoundingClientRect = () => ({
+      width: hasNewContent() ? 420 : 300,
+      height: hasNewContent() ? 200 : 120,
+      top: hasNewContent() ? 284 : 324,
+      left: 0,
+      right: hasNewContent() ? 420 : 300,
+      bottom: hasNewContent() ? 484 : 444,
+    });
+
+    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+    assert.equal(containerCalls().length, 1);
+    const animation = containerCalls()[0];
+
+    // Побочный пересчёт и ResizeObserver не сбрасывают стили во время анимации
+    container.style.width = "777px";
+    $.xpopup.getWindowCtrl()._updateContainerSizes();
+    assert.equal(container.style.width, "777px");
+
+    const observer = resizeObservers[resizeObservers.length - 1];
+    observer.callback([]);
+    assert.equal(container.style.width, "777px");
+    assert.equal(containerCalls().length, 1);
+
+    // Ресайз окна браузера прерывает анимацию и пересчитывает размеры
+    window.dispatchEvent(new window.Event("resize"));
+    await new Promise((resolve) =>
+      window.requestAnimationFrame(() => resolve()),
+    );
+
+    assert.equal(animation.canceled, true);
+    assert.notEqual(container.style.width, "777px");
+  } finally {
+    $.fn.css = originalCss;
+    $.fn.outerHeight = originalOuterHeight;
+    if ($.xpopup.isOpen()) {
+      $.xpopup.close();
+    }
+  }
+});
+
+test("closing during opening animation starts from current visual state", () => {
+  const { window, $ } = createEnv();
+  const calls = stubAnimations(window, {
+    finish: () => new Promise(() => {}),
+  });
+
+  const originalGetComputedStyle = window.getComputedStyle;
+  try {
+    $.xpopup.open({
+      type: "inline",
+      content: "<div>Opening</div>",
+      headerCaption: "Title",
+      boxAnimationOpen: "fade-in",
+      bgAnimation: false,
+    });
+
+    const containerAnims = () =>
+      calls.filter((c) =>
+        c.target.classList.contains("b-xpopup__content-container"),
+      );
+    assert.equal(containerAnims().length, 1);
+    const openAnim = containerAnims()[0];
+
+    window.getComputedStyle = function (el) {
+      if (
+        el &&
+        el.classList &&
+        el.classList.contains("b-xpopup__content-container")
+      ) {
+        return { opacity: "0.4", transform: "none", top: "0px" };
+      }
+      return originalGetComputedStyle.call(window, el);
+    };
+
+    $.xpopup.close();
+
+    const closeAnim = containerAnims()[1];
+    assert.ok(closeAnim);
+    assert.equal(openAnim.canceled, true);
+    assert.equal(closeAnim.keyframes[0].opacity, 0.4);
+  } finally {
+    window.getComputedStyle = originalGetComputedStyle;
+  }
+});
+
+test("resizeAnimation skips image windows", () => {
+  const { window, $ } = createEnv();
+  const calls = stubAnimations(window);
+
+  const originalRect = window.Element.prototype.getBoundingClientRect;
+  let updated = false;
+  window.Element.prototype.getBoundingClientRect = function () {
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__content-container")
+    ) {
+      return {
+        width: updated ? 420 : 300,
+        height: updated ? 250 : 200,
+        top: updated ? 260 : 280,
+        left: 0,
+        right: updated ? 420 : 300,
+        bottom: updated ? 510 : 480,
+      };
+    }
+    return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+  };
+
+  try {
+    const id = $.xpopup.open({
+      type: "image",
+      content: "/first.jpg",
+      headerCaption: "First",
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+    let winData = $.xpopup.getWindow(id);
+    winData.$img.trigger("error");
+    assert.ok(window.document.querySelector(".b-xpopup-image"));
+
+    const containerAnimCount = () =>
+      calls.filter((c) =>
+        c.target.classList.contains("b-xpopup__content-container"),
+      ).length;
+    const before = containerAnimCount();
+
+    $.xpopup.update({ content: "/second.jpg" });
+    winData = $.xpopup.getWindow(id);
+    updated = true;
+    winData.$img.trigger("error");
+
+    assert.equal(containerAnimCount(), before);
+  } finally {
+    window.Element.prototype.getBoundingClientRect = originalRect;
+    if ($.xpopup.isOpen()) {
+      $.xpopup.close();
+    }
+  }
 });

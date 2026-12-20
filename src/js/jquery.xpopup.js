@@ -98,6 +98,10 @@
         boxAnimationOpen: "fade-in",
         boxAnimationClose: "fade-out",
 
+        // Плавная анимация изменения размеров уже открытого окна
+        // (update(), смена опций, переходы по цепочке/«Назад»)
+        resizeAnimation: true,
+
         // Анимация фона (подложка)
         // true — плавный fade, false — мгновенно
         bgAnimation: true,
@@ -551,13 +555,28 @@
           // сохраняем его. Иначе удаляем результат предыдущего рендера,
           // чтобы сформировать окно заново из источника.
           const overrideOptions = winData.overrideOptions;
+          const hasOwn = (obj, key) =>
+            !!obj && Object.prototype.hasOwnProperty.call(obj, key);
           const hasOverrideHtml =
-            overrideOptions &&
-            Object.prototype.hasOwnProperty.call(overrideOptions, "html") &&
+            hasOwn(overrideOptions, "html") &&
             overrideOptions.html !== null &&
             overrideOptions.html !== undefined;
           if (hasOverrideHtml) {
             winData.opts.html = overrideOptions.html;
+          } else if (
+            hasOwn(winData.passedOptions, "html") &&
+            winData.passedOptions.html !== null &&
+            winData.passedOptions.html !== undefined
+          ) {
+            // Родительское окно могло быть открыто сразу готовым html.
+            // При возврате по «Назад» восстанавливаем его из исходных опций.
+            winData.opts.html = winData.passedOptions.html;
+          } else if (
+            hasOwn(winData.triggerOptions, "html") &&
+            winData.triggerOptions.html !== null &&
+            winData.triggerOptions.html !== undefined
+          ) {
+            winData.opts.html = winData.triggerOptions.html;
           } else {
             delete winData.opts.html;
           }
