@@ -8,8 +8,6 @@
      */
     constructor() {
       this.EVENT_NS = ".xpopup";
-      // EVENT_BOX_ANIMATION_BEFORE : 'xpopup_box_animation_before',  //Перед тем как бокс откроется (первый раз)
-      // EVENT_BOX_ANIMATION_AFTER : 'xpopup_box_animation_after',  //Перед тем как бокс откроется (первый раз)
       this.EVENT_BOX_NEW_STATUS = "xpopup_box_new_status"; //Перед тем как бокс откроется (первый раз)
       this.EVENT_BOX_OPEN_BEFORE = "xpopup_box_open_before"; //Перед тем как бокс откроется (первый раз)
       this.EVENT_BOX_OPEN_AFTER = "xpopup_box_open_after"; //После того как бокс открыт
@@ -266,7 +264,7 @@
 
           case "%":
           default:
-            if (key[0] != "%") key = "%" + key;
+            if (key[0] !== "%") key = "%" + key;
             // Escaped and wrapped in <em> for emphasis
             processedArgs[key] =
               "<em>" + this.escapeHtml(String(value)) + "</em>";
@@ -299,7 +297,7 @@
      * @returns {string}
      */
     escapeHtml(text) {
-      if (text == null) return "";
+      if (text === null || text === undefined) return "";
 
       const map = {
         "&": "&amp;",
@@ -325,7 +323,7 @@
     setGlobalSettings(settings) {
       Object.keys(settings).forEach((pluginName) => {
         const pluginSettings = settings[pluginName];
-        if (pluginName == "common") {
+        if (pluginName === "common") {
           this.defaults = {
             ...this.defaults,
             ...pluginSettings,
@@ -333,10 +331,12 @@
         } else {
           const plugin = this.pluginGet(pluginName);
           if (!plugin) {
-            console.warn(
-              "XPopup.setGlobalSettings: unknown plugin:",
-              pluginName,
-            );
+            if (this.isDebug()) {
+              console.warn(
+                "XPopup.setGlobalSettings: unknown plugin:",
+                pluginName,
+              );
+            }
             return;
           }
           plugin.defaults = {
@@ -349,14 +349,14 @@
 
     registerPlugin(name, plugin) {
       const nameParts = name.split(".");
-      if (nameParts.length == 2) {
+      if (nameParts.length === 2) {
         plugin.pluginType = nameParts[0];
       } else {
         plugin.pluginType = "custom";
       }
       plugin.pluginName = name;
 
-      //TODO: Refactor it!
+      // Базовые методы контроллеров/хранилища доступны любому плагину.
       if (!plugin.getBoxCtrl) {
         plugin.getBoxCtrl = function () {
           return xpopupApi;
@@ -371,27 +371,35 @@
         return xpopupApi.getStorage();
       };
 
-      //TODO: remove it
+      // Возвращает опции текущего (или ещё собираемого) окна.
       plugin.getWindowData = function (checkNewData) {
         const st = this.getStorage();
+        const boxWindow = st.getBoxWindow();
+        const boxWindowOpts = (boxWindow && boxWindow.opts) || {};
         let data = null;
 
         if (checkNewData) {
           data = this.newWindowData;
-          data = data || st.getBoxWindow().opts;
+          data = data || boxWindowOpts;
         } else {
-          data = st.getBoxWindow().opts;
+          data = boxWindowOpts;
         }
         return data;
       };
 
       this.plugins = this.plugins || {};
       this.plugins[name] = plugin;
-      // this.pluginInvoke(name, 'pluginInit');
     }
 
     pluginGet(name) {
-      return this.plugins[name];
+      if (
+        !name ||
+        !this.plugins ||
+        !Object.prototype.hasOwnProperty.call(this.plugins, name)
+      ) {
+        return null;
+      }
+      return this.plugins[name] || null;
     }
 
     pluginGetContentTypePlugin(contentType) {
@@ -402,7 +410,7 @@
       const p = this.pluginGet(pluginName);
       const args = Array.prototype.slice.call(arguments, 2);
 
-      if (p[funcName]) {
+      if (p && typeof p[funcName] === "function") {
         return p[funcName].apply(p, args);
       }
       return null;
@@ -420,7 +428,7 @@
 
       //сначала выполним на плагине текущего типа
       const plugin = this.pluginGetContentTypePlugin(curWindowData.type);
-      if (plugin && typeof plugin[handlerName] == "function") {
+      if (plugin && typeof plugin[handlerName] === "function") {
         if (newWindowData) {
           plugin.newWindowData = newWindowData;
         }
@@ -431,13 +439,14 @@
       }
 
       //пробежимся по остальным активным плагинам
-      Object.keys(this.plugins).forEach((pluginName) => {
+      Object.keys(this.plugins || {}).forEach((pluginName) => {
         const plugin = this.plugins[pluginName];
+        if (!plugin) return;
         //Плагин типа content_type вызывался выше
-        if (plugin.pluginType == "content_type") return;
+        if (plugin.pluginType === "content_type") return;
 
         //У плагина нет такого хука
-        if (plugin && typeof plugin[handlerName] == "function") {
+        if (typeof plugin[handlerName] === "function") {
           if (newWindowData) {
             plugin.newWindowData = newWindowData;
           }
@@ -455,7 +464,12 @@
 
     getStorage() {
       if (!this._storageIntance) {
-        this._storageIntance = new XpopupStorage();
+        if (!this._XpopupStorage) {
+          throw new Error(
+            "XPopup: xpopup_storage.js must be loaded after jquery.xpopup.js",
+          );
+        }
+        this._storageIntance = new this._XpopupStorage();
       }
       return this._storageIntance;
     }
@@ -470,8 +484,12 @@
 
     getUtils() {
       if (!this._utilsIntance) {
-        this._utilsIntance = new XpopupUtils();
-        // Object.freeze(this._utilsIntance);
+        if (!this._XpopupUtils) {
+          throw new Error(
+            "XPopup: xpopup_utils.js must be loaded after jquery.xpopup.js",
+          );
+        }
+        this._utilsIntance = new this._XpopupUtils();
       }
       return this._utilsIntance;
     }
@@ -484,23 +502,27 @@
       const winData = st.getCurrentWindow();
 
       if (!winData || !winData.parentId) {
-        console.warn("XPopup.back(): Parent window id is empty");
+        if (this.isDebug()) {
+          console.warn("XPopup.back(): Parent window id is empty");
+        }
         return false;
       }
 
-      // 1. Сначала открываем родительское окно
+      // Открываем родительское окно (оно уже есть в стеке).
       this.open({ id: winData.parentId });
       return true;
-
-      // 2. Затем удаляем текущее окно из стека
-      //   st.removeWindowFromBox(winData.id);
-      //   const plugin = $.xpopup.pluginGetContentTypePlugin(winData.opts.type);
-      //   plugin.disposeContent(winData, el);
     }
 
     open(options, triggerEl) {
       const st = this.getStorage();
       const winCtrl = this.getWindowCtrl();
+
+      if (!winCtrl) {
+        if (this.isDebug()) {
+          console.warn("XPopup.open(): window_ctrl plugin is not registered");
+        }
+        return;
+      }
 
       // Новое открытие отменяет отложенное «закрыть всё»
       this._closeAllRequested = false;
@@ -530,13 +552,12 @@
           //Проверим, так ли это. При необходимости сделаем преобразование
           if (triggerEl instanceof jQuery) {
             triggerEl = triggerEl.get(0);
-          } else if (typeof triggerEl == "string") {
+          } else if (typeof triggerEl === "string") {
             triggerEl = document.querySelector(triggerEl);
           }
         }
         winData = winCtrl._buildWindowData(options, triggerEl);
 
-        // var boxId = winData.opts.boxId||1; //st.activeBoxId+1;
         if (!winData.opts.boxId) {
           st.activateBox();
         } else {
@@ -584,8 +605,8 @@
 
     /**
      * Без параметров полностью закрывает все открытые боксы.
-     * Если options.objType == 'win', то закрывает только текущее окно в текущем боксе.
-     * Если options.objType == 'box', то закырывает текущий бокс.
+     * Если options.objType === 'win', то закрывает только текущее окно в текущем боксе.
+     * Если options.objType === 'box', то закрывает текущий бокс.
      *
      * Если передан options.objCount,  то будет закрыто не менее options.objCount окон/боксов.
      *
@@ -604,7 +625,7 @@
      *   Определяет, что необходимо закрыть
      */
     close(options) {
-      if (typeof options == "string") {
+      if (typeof options === "string") {
         options = { objType: options };
       }
 
@@ -612,30 +633,36 @@
         options = {};
       }
 
+      const winCtrl = this.getWindowCtrl();
+      if (!winCtrl) {
+        if (this.isDebug()) {
+          console.warn("XPopup.close(): window_ctrl plugin is not registered");
+        }
+        return;
+      }
+
       switch (options.objType) {
         case "win":
           // Закрываем только текущее окно с возвратом к родительскому
           // (бокс остаётся открытым). Если окно корневое — закроется бокс.
-          this.getWindowCtrl().closeWindow(
-            options.objCount > 1 ? options.objCount : 1,
-          );
+          winCtrl.closeWindow(options.objCount > 1 ? options.objCount : 1);
           break;
-        case "box":
+        case "box": {
           // Закрытие выполняется асинхронно (с учётом анимаций),
           // поэтому останавливаемся, когда закрывать уже нечего:
           // close() вернёт false, если бокс уже закрывается.
-          const objCount =
-            options.objCount > 1 ? options.objCount : 1;
+          const objCount = options.objCount > 1 ? options.objCount : 1;
           for (let i = 0; i < objCount; i++) {
-            if (!this.getWindowCtrl().close()) break;
+            if (!winCtrl.close()) break;
           }
           break;
+        }
         default:
           // Без параметров — закрыть все открытые боксы.
           // Текущий бокс закрывается сразу, а после завершения его закрытия
           // цепочка продолжится (см. _finishClosingCallback в window_ctrl).
           this.requestCloseAll();
-          if (!this.getWindowCtrl().close()) {
+          if (!winCtrl.close()) {
             this._closeAllRequested = false;
           }
           break;
@@ -679,7 +706,7 @@
       // не накапливались дубли обработчиков, и не затирать подписки пользователя.
       const ns = eventName + ".xpopup_cmds";
       $(document).off(ns).on(ns, function () {
-        if (typeof XSyst != "undefined") {
+        if (typeof XSyst !== "undefined") {
           XSyst.execCommands(commandsData);
         }
       });
@@ -689,7 +716,7 @@
       const boxData = this.getStorage().getBox();
       const el = this.getStorage().getElements();
 
-      if (!newStatus || newStatus == boxData.status) {
+      if (!newStatus || newStatus === boxData.status) {
         return false;
       }
 
@@ -742,22 +769,6 @@
         $(document).trigger(eventName, [this]);
       }
 
-      // Если режим WebView в браузере webkit.
-      //   if (xpopupApi.getUtils().isWebViewMode()) {
-      //     // Уведомляем натив о событиях popup.
-      //     // Для ios.
-      //     if (window.webkit) {
-      //       window.webkit.messageHandlers.xpopup.postMessage({
-      //         event: eventName,
-      //       });
-      //     } // Для Android приложений.
-      //     else {
-      //     //   if (!XSyst._.isEmpty(window.xpopup)) {
-      //       if (!utils.isEmpty(window.xpopup)) {
-      //         window.xpopup.postMessage('{"event":"' + eventName + '"}');
-      //       }
-      //     }
-      //   }
     }
   })()); ///xpopupApi end
 
@@ -771,7 +782,6 @@
    */
   $.fn.xbox = function () {
     return $(this).xpopup();
-    // return $(this).xpopup({type:'image'});
   };
 
   /**

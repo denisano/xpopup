@@ -1,6 +1,15 @@
 (function ($) {
   const xpopupApi = $.xpopup;
 
+  /** Сравнивает id, допуская числовое и строковое представление одного значения. */
+  function _isSameId(a, b) {
+    if (a === b) return true;
+    if (a === null || a === undefined || b === null || b === undefined) {
+      return false;
+    }
+    return String(a) === String(b);
+  }
+
   class XpopupStorage {
     /** Счётчик для разрешения коллизий id окон (см. addWindowToBox) */
     static _idSeq = 0;
@@ -17,15 +26,14 @@
 
     clearElements() {
       let boxData = this.getBox();
-      //Очистим elements
-      //boxData.elements = {}; //так быстрее, но получим проблемы в клиентском коде, ссылающимся на st.getElements()
+      // Очищаем объект на месте, чтобы не ломать ссылки клиентского кода
+      // на результат st.getElements().
       Object.keys(boxData.elements).forEach(function (key) {
         delete boxData.elements[key];
       });
     }
 
     setBoxNewWindow(id) {
-      //TODO: add event:
       this.getBox().newWindowId = id;
     }
 
@@ -40,11 +48,11 @@
     }
 
     activateBox(boxId) {
-      if (boxId == "new") {
+      if (boxId === "new") {
         boxId = this._boxes.length;
       }
-      if (typeof boxId == "undefined") {
-        if (typeof this.activeBoxId == "undefined") {
+      if (typeof boxId === "undefined") {
+        if (typeof this.activeBoxId === "undefined") {
           boxId = 1;
         } else {
           boxId = this.activeBoxId;
@@ -66,7 +74,7 @@
     }
 
     getBox(boxId) {
-      if (typeof boxId == "undefined") {
+      if (typeof boxId === "undefined") {
         boxId = this.activeBoxId;
       }
       let box = this.findBoxById(boxId);
@@ -84,7 +92,7 @@
       if (xpopupApi.isDebug()) console.debug("XpopupStorage.deleteBox called");
 
       const boxIndex = this.findBoxIndex(this.activeBoxId);
-      if (boxIndex != -1) {
+      if (boxIndex !== -1) {
         const box = this._boxes[boxIndex];
         // Удаляем бокс из массива. Важно: после splice индексы сдвигаются,
         // поэтому никаких дополнительных delete по этому индексу быть не должно —
@@ -106,7 +114,7 @@
 
     findBoxById(id) {
       const index = this.findBoxIndex(id);
-      if (index != -1) {
+      if (index !== -1) {
         return this._boxes[index];
       }
       return null;
@@ -115,7 +123,7 @@
     findBoxIndex(id) {
       let matchedIndex = -1;
       this._boxes.some(function (item, index) {
-        if (item.id == id) {
+        if (_isSameId(item.id, id)) {
           matchedIndex = index;
           return true; // выход из цикла
         }
@@ -139,12 +147,15 @@
       const boxes = this._boxes;
       for (let i = 0; i < boxes.length; i++) {
         const box = boxes[i];
-        if (typeof excludeBoxId != "undefined" && box.id == excludeBoxId) {
+        if (
+          typeof excludeBoxId !== "undefined" &&
+          _isSameId(box.id, excludeBoxId)
+        ) {
           continue;
         }
         if (
-          box.status != "closed" &&
-          box.status != "opening" &&
+          box.status !== "closed" &&
+          box.status !== "opening" &&
           box.windows &&
           box.windows.length > 0
         ) {
@@ -163,7 +174,7 @@
       let matchedIndex = -1;
 
       box.windows.some(function (item, index) {
-        if (item.id == id) {
+        if (_isSameId(item.id, id)) {
           matchedIndex = index;
           return true; // выход из цикла
         }
@@ -173,7 +184,7 @@
     }
 
     getBoxWindow(id, boxId) {
-      if (id == -1) {
+      if (id === -1 || id === "-1") {
         const winData = this.getBoxWindow(null, boxId);
         id = winData ? winData.parentId : null;
       } else {
@@ -203,15 +214,11 @@
       }
 
       const matched = [];
-      box.windows.forEach(function (item, index) {
-        //TODO: возможно, этот фильтр больше не нигде не используется. Проверить и удалить.
-        if (filters.opened) {
+      box.windows.forEach(function (item) {
+        if (filters.id && !_isSameId(item.id, filters.id)) {
           return;
         }
-        if (filters.id && item.id != filters.id) {
-          return;
-        }
-        if (filters.parentId && item.parentId != filters.parentId) {
+        if (filters.parentId && !_isSameId(item.parentId, filters.parentId)) {
           return;
         }
 
@@ -224,7 +231,7 @@
     updateWindow(id, newData) {
       const box = this.getBox();
       const index = this.getWindowIndex(id);
-      if (index != -1) {
+      if (index !== -1) {
         const winData = box.windows[index];
         Object.assign(winData, newData);
         return winData;
@@ -236,7 +243,7 @@
       const box = this.getBox();
 
       //Разберёмся с boxId. Важно, чтобы оно совпадало с box.id.
-      if (winData.boxId != box.id) {
+      if (!_isSameId(winData.boxId, box.id)) {
         if (winData.autoDetectedOptions) {
           winData.autoDetectedOptions.boxId = box.id;
         } else {
@@ -245,7 +252,6 @@
       }
       winData.boxId = winData.opts.boxId = box.id;
 
-      // const prevWinData = this.getBoxWindow();
       const prevWinData = this.getCurrentWindow();
       if (prevWinData && prevWinData.opts.canBeParent) {
         winData.parentId = prevWinData.id;
@@ -256,7 +262,7 @@
       if (winData.initialState) {
         //если текущее окно = loading, то найдём его, что произвести заменю на окно с новым состоянием
         index = this.getWindowIndex(winData.initialState.id);
-        isPlaceholderReplacement = index != -1;
+        isPlaceholderReplacement = index !== -1;
         delete winData.initialState;
       }
       if (index < 0) {
@@ -265,8 +271,7 @@
         }
       }
 
-      // TODO: refactor it
-      if (index == -1) {
+      if (index === -1) {
         box.windows.push(winData);
       } else if (box.windows[index] === winData || isPlaceholderReplacement) {
         //Замена временного окна loading (или повторное добавление того же объекта)
@@ -290,7 +295,6 @@
         box.windows.push(winData);
       }
 
-      // this.getBox().curWindowId=winData.id;
       return winData.id;
     }
 
@@ -298,18 +302,19 @@
       const box = this.getBox();
       const index = this.getWindowIndex(id);
 
-      if (index != -1) {
+      if (index !== -1) {
         const winData = box.windows[index];
         winData.boxId = null;
         box.windows.splice(index, 1);
       }
 
-      if (box.windows.length == 0) {
+      if (box.windows.length === 0) {
         this.deleteBox();
       }
       return index;
     }
   }
-  // Экспортируем класс в глобальную область видимости для использования в других модулях
-  window.XpopupStorage = XpopupStorage;
+
+  // Сохраняем класс во внутреннем реестре xpopup (без глобальной переменной).
+  $.xpopup._XpopupStorage = XpopupStorage;
 })(jQuery);

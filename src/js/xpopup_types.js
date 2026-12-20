@@ -10,7 +10,6 @@
    * @param {CallableFunction} callback коллбэк, который необходимо выполнить
    */
   function _callFetchAndBuildCallback(winData, callback) {
-    // winData.opts.minLoadingTimeout = 0;
     const delay = winData.opts.minLoadingTimeout;
     const delayedActionId = "fetchAndBuildContent_" + winData.id; // -> "fetchAndBuildContent_image-lite-n19-ck215-cv103"
     if (delay) {
@@ -68,7 +67,10 @@
      * Handler of event 'window_loading'
      */
     onWindowLoading() {
-      this.getWindowCtrl().setWindowStatus("loading");
+      const winCtrl = this.getWindowCtrl();
+      if (winCtrl) {
+        winCtrl.setWindowStatus("loading");
+      }
     }
 
     /**
@@ -78,7 +80,9 @@
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
 
-      delete winData._req;
+      if (winData) {
+        delete winData._req;
+      }
     }
 
     disposeContent(activeWinData, elements) {
@@ -108,7 +112,6 @@
       let reqData = xpopupUtils.extractDataPostParams(winData.triggerEl);
       //Возможно, доп. параметры запроса были переданы в виде опции reqParams
       if (winData.opts.reqParams) {
-        // reqData = $.extend(true, {}, reqData, winData.opts.reqParams);
         reqData = {
           ...reqData,
           ...winData.opts.reqParams,
@@ -155,17 +158,19 @@
             winData,
           );
 
-          // Логируем подробности ошибки для отладки
-          console.warn(
-            "XPopup AJAX Error:",
-            errMsg,
-            "\nStatus:",
-            textStatus,
-            "\nError:",
-            errorThrown,
-            "\nURL:",
-            winData.opts.content,
-          );
+          // Логируем подробности ошибки только в режиме отладки
+          if (xpopupApi.isDebug()) {
+            console.warn(
+              "XPopup AJAX Error:",
+              errMsg,
+              "\nStatus:",
+              textStatus,
+              "\nError:",
+              errorThrown,
+              "\nURL:",
+              winData.opts.content,
+            );
+          }
 
           // Устанавливаем статус ошибки и передаем сообщение
           _callFetchAndBuildCallback(winData, function () {
@@ -198,7 +203,6 @@
     }
 
     _putDetachedElementsBack(elements, winData) {
-      // Object.keys(this.detachedElementsData).forEach((winId) => {
       if (!winData || !winData.id) return;
       const winId = winData.id;
       const detachedElementData = this.detachedElementsData[winId];
@@ -214,7 +218,10 @@
         if (detachedElementData.detachedElementVisibility === false) {
           $_el.hide();
         }
-        if (detachedElementData.$detachedElementParent != null) {
+        if (
+          detachedElementData.$detachedElementParent !== null &&
+          detachedElementData.$detachedElementParent !== undefined
+        ) {
           detachedElementData.$detachedElementParent.append($_el);
         } else if (winData && winData.triggerEl) {
           $(winData.triggerEl).after($_el);
@@ -230,7 +237,6 @@
 
         delete this.detachedElementsData[winId];
       }
-      // });
     }
 
     /**
@@ -275,7 +281,6 @@
           winData,
         );
 
-      // winData.opts.minLoadingTimeout = 0;
       if (winData.opts.minLoadingTimeout) {
         $.xpopup.callDelayed(
           //Ключ уникален для каждого окна: с общим ключом второй открываемый
@@ -356,7 +361,7 @@
         //Внимание: важно, чтобы это был именно следующий элемент и он был скрыт с помощью style='display:none;'
         const $nextTriggerSibling = $(winData.triggerEl.nextElementSibling);
         if (
-          $nextTriggerSibling.is(":visible") == false ||
+          $nextTriggerSibling.is(":visible") === false ||
           $nextTriggerSibling.hasClass("b-xpopup-container")
         ) {
           $el = $nextTriggerSibling;
@@ -466,6 +471,12 @@
       const winData = st.getCurrentWindow();
       const newWinData = st.getBoxNewWindow();
 
+      // Останавливаем фоновую предзагрузку галереи и освобождаем кэш
+      this._clearGalleryPreloadCache(winData);
+      if (newWinData && newWinData !== winData) {
+        this._clearGalleryPreloadCache(newWinData);
+      }
+
       // Отменяем загрузку текущего изображения
       if (winData && winData.$img) {
         winData.$img.off(".xpopup_loader");
@@ -487,9 +498,34 @@
       }
     }
 
+    /**
+     * Останавливает отложенную предзагрузку и очищает кэш изображений галереи.
+     * Обязательно вызывается при закрытии/удалении окна, чтобы не держать
+     * Image-объекты и DOM-замыкания после закрытия попапа.
+     */
+    _clearGalleryPreloadCache(winData) {
+      if (!winData) return;
+
+      if (winData._galleryPreloadTimer) {
+        clearTimeout(winData._galleryPreloadTimer);
+        winData._galleryPreloadTimer = null;
+      }
+
+      const cache = winData._galleryPreloadCache;
+      if (cache) {
+        Object.keys(cache).forEach((key) => {
+          const image = cache[key];
+          if (image) image.src = "";
+        });
+      }
+      winData._galleryPreloadCache = null;
+    }
+
     disposeContent(activeWinData, elements) {
       if (xpopupApi.isDebug())
         console.debug("XpopupImageContent.disposeContent()", activeWinData);
+
+      this._clearGalleryPreloadCache(activeWinData);
 
       if (elements.$content) {
         elements.$content.hide().remove();
@@ -521,9 +557,9 @@
         winData.$img = null;
       }
 
-      // не очищаем кеш галереи при рендере,
-      // чтобы при переключении изображения использовать предзагруженные данные.
-      // Кеш будет очищен при закрытии окна.
+      // Не очищаем кеш галереи при рендере, чтобы при переключении
+      // изображения использовать предзагруженные данные. Кеш и таймер
+      // очищаются в disposeContent()/onWindowDisposeBefore() при закрытии окна.
     }
 
     /**
@@ -540,6 +576,12 @@
       const rel = triggerEl.getAttribute("rel");
       if (!rel || !winData.opts.preloader) {
         return;
+      }
+
+      // Перезапуск предзагрузки для того же окна не должен оставлять старый таймер.
+      if (winData._galleryPreloadTimer) {
+        clearTimeout(winData._galleryPreloadTimer);
+        winData._galleryPreloadTimer = null;
       }
 
       if (!winData._galleryPreloadCache) {
@@ -592,7 +634,11 @@
 
       // Фоновая загрузка остальных (не спеша, после паузы)
       if (totalItems > forwardRange + backwardRange + 1) {
-        setTimeout(() => {
+        winData._galleryPreloadTimer = setTimeout(() => {
+          winData._galleryPreloadTimer = null;
+          const cache = winData._galleryPreloadCache;
+          if (!cache) return;
+
           galleryItems.forEach((item, index) => {
             // Пропускаем уже загруженные
             if (
@@ -605,10 +651,10 @@
             if (index === currentIndex) return;
 
             const href = item.getAttribute("href");
-            if (href && !winData._galleryPreloadCache[href]) {
+            if (href && !cache[href]) {
               const imagePreloader = new Image();
               imagePreloader.src = href;
-              winData._galleryPreloadCache[href] = imagePreloader;
+              cache[href] = imagePreloader;
               item.classList.add("_preloaded");
             }
           });
@@ -654,7 +700,6 @@
     }
 
     fetchAndBuildContent(successCallback, errorCallback) {
-      const plugin = this;
       const st = this.getStorage();
       const winData = st.getBoxNewWindow();
 
@@ -672,7 +717,6 @@
       if (!title && winData.triggerEl) {
         title = winData.triggerEl.getAttribute("title");
       }
-      // title='Это тестовое название изображение!';
       const displayTitle = title ? "block" : "none";
 
       ///event handlers
@@ -681,9 +725,8 @@
         if (xpopupApi.isDebug())
           console.debug("XpopupImageContent.onLoadHandler called");
 
-        //Получаем winData как st.getBoxNewWindow(). Если брать winData из замыкания, то
-        //изменения (winData.opts.html = $template) в таком winData не будут сохраняться!!!
-        // const winData = st.getBoxNewWindow(); //???
+        // Получаем winData как st.getBoxNewWindow(): изменения
+        // (winData.opts.html = $template) должны сохраняться в актуальном окне.
         const success =
           winData.$img && winData.$img[0].complete && winData.$img[0].width > 0;
 
@@ -731,7 +774,9 @@
             winData,
           );
 
-          console.warn("XPopup Image Error:", errMsg);
+          if (xpopupApi.isDebug()) {
+            console.warn("XPopup Image Error:", errMsg);
+          }
 
           //Just apply new content. Do not rebuild window options.
           tmplData.text = errMsg;

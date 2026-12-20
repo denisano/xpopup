@@ -60,23 +60,42 @@
    * В настоящий момент реализован обработчик для открытия окна при наличии спец. хэша в URL страницы.
    * В будущем возможно добавление иных триггеров для автооткрытия xpopup-окна.
    */
-  if (!window.xpopupAutoRunner) {
-    // Разрешаем запуск только один раз
-    window.xpopupAutoRunner = true;
+  if (!xpopupApi._autorunStarted) {
+    // Разрешаем запуск только один раз (без глобальной переменной window.*)
+    xpopupApi._autorunStarted = true;
+
+    let lastUrl = location.href;
+    if (typeof xpopupApi._knownHistoryLength === "undefined") {
+      xpopupApi._knownHistoryLength = window.history.length;
+    }
 
     // Запускаем обработку при загрузке страницы
     $(document).ready(function () {
-      xpopupProcessUrlHash();
+      lastUrl = location.href;
+      xpopupProcessUrlHash(true, false);
     });
 
-    // Добавим поддержку событий от history api.
-    // Это позволит отслеживать любые изменения URL и, в том числе, корректно реагировать на кнопки браузера Back/Forward
-    window.addEventListener("popstate", function (e) {
-      xpopupProcessUrlHash();
-    });
+    // Отслеживаем изменения URL: как события History API (Back/Forward),
+    // так и изменения хэша (переход по якорям/табам внутри страницы и попапа).
+    const onUrlChanged = function () {
+      if (location.href === lastUrl) {
+        // popstate и hashchange могут прийти парой на один и тот же переход
+        return;
+      }
+      lastUrl = location.href;
+      const isNewHistoryEntry =
+        window.history.length > xpopupApi._knownHistoryLength;
+      xpopupApi._knownHistoryLength = window.history.length;
+      xpopupProcessUrlHash(false, isNewHistoryEntry);
+    };
+
+    window.addEventListener("popstate", onUrlChanged);
+    window.addEventListener("hashchange", onUrlChanged);
   }
 
-  function xpopupProcessUrlHash() {
+  let lastOpenedXpopupHash = null;
+
+  function xpopupProcessUrlHash(isInitial, isNewHistoryEntry) {
     const isOpen = xpopupApi.isOpen();
 
     if (xpopupApi.isDebug())
@@ -89,7 +108,8 @@
 
     if (!location.hash) {
       // Если хэш пустой и окно открыто — закроем его
-      if (isOpen) {
+      // (например, программное закрытие через window.location.hash = '').
+      if (!isInitial && isOpen) {
         xpopupApi.close();
       }
       return;
@@ -99,10 +119,9 @@
     const equalSignIndex = hashValue.indexOf("=");
 
     if (equalSignIndex === -1) {
-      // Нет знака '=', это не xpopup-хэш
-      if (isOpen) {
-        // TODO: исправить! Этот код может закрывать popup при клике по табам с хэшами внутри него.
-        // Пока оставляем как есть для обратной совместимости
+      // Нет знака '=', это не xpopup-хэш (например, #tab внутри попапа).
+      // Не закрываем окно, если это новая запись истории (клик по якорю/табу).
+      if (!isInitial && isOpen && !isNewHistoryEntry) {
         xpopupApi.close();
       }
       return;
@@ -112,9 +131,15 @@
     const hashParams = hashValue.substring(equalSignIndex + 1);
 
     if (hashName !== "xpopup") {
-      if (isOpen) {
+      // Чужой хэш с '=': аналогично не трогаем открытый попап при новой навигации.
+      if (!isInitial && isOpen && !isNewHistoryEntry) {
         xpopupApi.close();
       }
+      return;
+    }
+
+    if (isOpen && hashValue === lastOpenedXpopupHash) {
+      // Возврат по истории к тому же xpopup-хэшу при уже открытом окне
       return;
     }
 
@@ -131,7 +156,11 @@
       const propKey = item.substring(0, colonIndex);
       let propVal = item.substring(colonIndex + 1);
 
-      propVal = decodeURIComponent(propVal);
+      try {
+        propVal = decodeURIComponent(propVal);
+      } catch (e) {
+        // Оставляем исходное значение при некорректном URL-кодировании
+      }
 
       // Преобразуем типы значений
       if (propVal === "true") {
@@ -151,6 +180,7 @@
     });
 
     if (options.type) {
+      lastOpenedXpopupHash = hashValue;
       xpopupApi.open(options);
     }
   }

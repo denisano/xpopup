@@ -30,8 +30,8 @@
       const trimmedData = data.trim();
 
       if (
-        trimmedData.substring(0, 1) != "{" &&
-        trimmedData.substring(0, 1) != "["
+        trimmedData.substring(0, 1) !== "{" &&
+        trimmedData.substring(0, 1) !== "["
       ) {
         return data;
       }
@@ -39,12 +39,14 @@
       try {
         return JSON.parse(trimmedData);
       } catch (e) {
-        console.warn(
-          "XpopupUtils.parseJson: Failed to parse JSON",
-          e.message,
-          "Data:",
-          trimmedData.substring(0, 100),
-        );
+        if ($.xpopup && $.xpopup.isDebug()) {
+          console.warn(
+            "XpopupUtils.parseJson: Failed to parse JSON",
+            e.message,
+            "Data:",
+            trimmedData.substring(0, 100),
+          );
+        }
         return data;
       }
     }
@@ -79,12 +81,6 @@
       return window.history;
     }
 
-    /**
-     * Возвращает true, если используется смартфон.
-     */
-    // isPhone(winData) {
-    //   return window.innerWidth < 480;
-    // }
     /**
      * Возвращает true, если используется смартфон.
      * Использует комбинацию: User Agent, pointer, touch, ширина экрана.
@@ -133,29 +129,29 @@
      * (классические десктопные браузеры: Windows Chrome, Firefox).
      */
     isScrollbarOverlay() {
-      if (this._isScrollbarOverlay !== undefined) {
-        return this._isScrollbarOverlay;
-      }
-
-      const hasClassicScrollbar =
-        window.innerWidth > document.documentElement.clientWidth;
+      // Измеряем ширину скроллбара на отдельном элементе, а не через
+      // сравнение window.innerWidth и clientWidth: во время открытого попапа
+      // body заблокирован (overflow: hidden), и такое сравнение всегда давало бы
+      // overlay. Пересчитываем каждый раз — без кэша, чтобы смена ориентации,
+      // зума или эмуляции устройства не оставляла устаревшее значение.
       const ua = navigator.userAgent || "";
       const isIOS = /iPhone|iPad|iPod/i.test(ua);
       const isAndroid = /Android/i.test(ua);
-      // const isMacOverlay = /Mac/i.test(ua) && navigator.platform === "MacIntel";
 
-      this._isScrollbarOverlay = !hasClassicScrollbar || isIOS || isAndroid; // || isMacOverlay;
-      return this._isScrollbarOverlay;
+      if (isIOS || isAndroid) {
+        return true;
+      }
+
+      const scrollDiv = document.createElement("div");
+      scrollDiv.style.cssText =
+        "width: 99px; height: 99px; overflow: scroll; position: absolute; top: -9999px;";
+      (document.body || document.documentElement).appendChild(scrollDiv);
+      const hasClassicScrollbar =
+        scrollDiv.offsetWidth - scrollDiv.clientWidth > 0;
+      scrollDiv.parentNode.removeChild(scrollDiv);
+
+      return !hasClassicScrollbar;
     }
-
-    /**
-     * Возвращает true, если окно вызвано из WebView.
-     *
-     * Примечание: В настоящее время работает только в контексте XSyst.
-     */
-    // isWebViewMode() {
-    //   return typeof XSyst != "undefined" && XSyst.settings.viewWebView;
-    // }
 
     /**
      * Возвращает true, если url локальный (относится к текущему сайту).
@@ -197,10 +193,14 @@
         // Decoding non-UTF-8 strings may throw an exception.
         try {
           absoluteUrl = decodeURIComponent(absoluteUrl);
-        } catch (e) {}
+        } catch (e) {
+          /* оставляем исходное значение */
+        }
         try {
           baseUrl = decodeURIComponent(baseUrl);
-        } catch (e) {}
+        } catch (e) {
+          /* оставляем исходное значение */
+        }
 
         // The given URL matches the site's base URL, or has a path under the site's
         // base URL.
@@ -317,7 +317,7 @@
         const cl = classes[i];
         for (let j = 0; j < classesPrefixes.length; j++) {
           const prefix = classesPrefixes[j];
-          if (cl.indexOf(prefix) != -1) {
+          if (cl.indexOf(prefix) !== -1) {
             matchedClasses.push(cl);
           }
         }
@@ -339,6 +339,6 @@
     }
   }
 
-  // Экспортируем класс в глобальную область видимости для использования в других модулях
-  window.XpopupUtils = XpopupUtils;
+  // Сохраняем класс во внутреннем реестре xpopup (без глобальной переменной).
+  $.xpopup._XpopupUtils = XpopupUtils;
 })(jQuery);

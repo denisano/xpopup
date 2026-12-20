@@ -148,6 +148,23 @@ xpopup/
 └── examples/                    # Примеры использования
 ```
 
+## 🛠 Разработка и сборка
+
+Проект использует Node.js (20+), Terser для JS, clean-css для CSS, ESLint и
+встроенный тест-раннер Node.js (`node:test` + jsdom).
+
+```bash
+npm install        # установка dev-зависимостей
+npm run build      # сборка dist/js/jquery.xpopup.min.js и dist/css/xpopup.min.css
+npm run lint       # проверка кода ESLint
+npm test           # запуск тестов
+npm run check      # lint + тесты + сборка
+```
+
+Скрипт сборки — `build_dist.sh`; он использует локальные бинарники из
+`node_modules/.bin` (Terser и clean-css), поэтому перед сборкой нужен
+`npm install`. CI-проверка описана в `.github/workflows/ci.yml`.
+
 ## 📄 Лицензия
 
 MIT License. 
