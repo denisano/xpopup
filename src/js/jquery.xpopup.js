@@ -130,7 +130,7 @@
         footerActionsHide: null,
 
         sizeMode: "auto", //'auto', 'strict', 'screen' ('screen' — окно на весь экран без отступов и скруглений)
-        responsive: true, //Применяется только, когда sizeMode=='auto' или 'screen' и используется смартфон. Действие: устанавливает min-height окна в winHeight, после этого вычисляет и устанавливает min-height контента.
+        responsive: true, //Адаптивный режим (по умолчанию включён). Применяется только на смартфоне (ширина экрана < 480px + mobile UA / touch / coarse pointer), когда sizeMode=='auto' или 'screen'. Действие: окно занимает всю высоту и ширину экрана без отступов и скруглений, контент получает min-height за вычетом шапки и футера.
         height: null,
         minHeight: null,
         maxHeight: null,

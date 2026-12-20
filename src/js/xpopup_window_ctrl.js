@@ -3446,12 +3446,41 @@
       // ВЫЧИСЛЕНИЕ БАЗОВЫХ РАЗМЕРОВ
       // ===================================================================
 
+      // ===================================================================
+      // АДАПТИВНЫЙ РЕЖИМ (RESPONSIVE)
+      // Включается на смартфоне для sizeMode 'auto' и 'screen'.
+      // Класс ставим ДО расчёта размеров: он обнуляет CSS-переменные
+      // отступов и скруглений скина, поэтому winHeight должен считаться
+      // уже без вертикальных отступов бокса.
+      // Inline min-height контента мог остаться от прошлого расчёта —
+      // сбрасываем, иначе он растянет окно на десктопе или при смене окна.
+      // ===================================================================
+      const isResponsive = !!(
+        winData.opts.responsive &&
+        winData.opts.sizeMode !== "strict" &&
+        xpopupUtils.isPhone()
+      );
+      el.$box.toggleClass("b-xpopup_responsive", isResponsive);
+      el.$contentContainer.css("min-height", "");
+
       // Учтём верт. отступы xpopup-окна, если они были заданы в стилях xpopup
       const vertMargins =
         parseInt(el.$box.css("padding-top")) +
         parseInt(el.$box.css("padding-bottom"));
       const winWidth = window.innerWidth;
       const winHeight = window.innerHeight - vertMargins;
+
+      // Растягиваем контент на высоту окна за вычетом шапки и футера
+      const applyResponsiveContentMinHeight = function () {
+        let contentHeight = winHeight;
+        if (el.$header) {
+          contentHeight -= el.$header.outerHeight();
+        }
+        if (el.$footer) {
+          contentHeight -= el.$footer.outerHeight();
+        }
+        el.$contentContainer.css("min-height", Math.max(0, contentHeight));
+      };
 
       const css = {};
 
@@ -3551,80 +3580,30 @@
           }
         }
 
+        // На смартфоне адаптивное окно занимает всю высоту экрана и
+        // прижато к верху. top: 0 обязателен: до этого окно могло быть
+        // отцентрировано по своей старой (меньшей) высоте.
+        if (isResponsive) {
+          css.minHeight = winHeight;
+          css.top = 0;
+        }
+
         // Применим новые размеры
         if (Object.keys(css).length > 0) {
           el.$container.css(css);
         }
 
-        // Вертикальное центрирование
-        const maxH = el.$container.outerHeight();
-        if (maxH && maxH < winHeight) {
-          const top = (winHeight - maxH) / 2;
-          el.$container.css({ top: top });
-        }
-
-        // Если установлен режим responsive и используется смартфон,
-        // то установим мин высоту окна в winHeight.
-        if (
-          winData.opts.responsive &&
-          xpopupUtils.isPhone() &&
-          maxH > winHeight * 0.87
-        ) {
-          el.$box.addClass("b-xpopup_responsive");
-          css.minHeight = winHeight;
-          el.$container.css(css);
-
-          let contentHeight = winHeight;
-          if (el.$header) {
-            contentHeight -= el.$header.outerHeight();
-          }
-          if (el.$footer) {
-            contentHeight -= el.$footer.outerHeight();
-          }
-          el.$contentContainer.css("min-height", contentHeight);
+        if (isResponsive) {
+          applyResponsiveContentMinHeight();
         } else {
-          el.$box.removeClass("b-xpopup_responsive");
+          // Вертикальное центрирование
+          const maxH = el.$container.outerHeight();
+          if (maxH && maxH < winHeight) {
+            const top = (winHeight - maxH) / 2;
+            el.$container.css({ top: top });
+          }
         }
-        // Responsive-режим на смартфоне
-        // if (winData.opts.responsive && xpopupUtils.isPhone()) {
-        //   let contentHeight = winHeight;
-
-        //   if (el.$header) {
-        //     contentHeight -= el.$header.outerHeight();
-        //   }
-
-        //   if (el.$footer) {
-        //     contentHeight -= el.$footer.outerHeight();
-        //   }
-
-        //   el.$contentContainer.css("min-height", contentHeight);
-        //   el.$box.addClass("b-xpopup_responsive");
-        // } else {
-        //   el.$box.removeClass("b-xpopup_responsive");
-        // }
       } else if (winData.opts.sizeMode == "screen") {
-        // Если установлен режим responsive и используется смартфон,
-        // то установим мин высоту окна в winHeight.
-        if (
-          winData.opts.responsive &&
-          xpopupUtils.isPhone() 
-        ) {
-          el.$box.addClass("b-xpopup_responsive");
-          css.minHeight = winHeight;
-          el.$container.css(css);
-
-          let contentHeight = winHeight;
-          if (el.$header) {
-            contentHeight -= el.$header.outerHeight();
-          }
-          if (el.$footer) {
-            contentHeight -= el.$footer.outerHeight();
-          }
-          el.$contentContainer.css("min-height", contentHeight);
-        } else {
-          el.$box.removeClass("b-xpopup_responsive");
-        }
-
         // Режим "на весь экран" — размеры фиксированы
         css.height = css.minHeight = css.maxHeight = winHeight;
         css.width = css.minWidth = css.maxWidth = winWidth;
@@ -3632,6 +3611,10 @@
 
         if (Object.keys(css).length > 0) {
           el.$container.css(css);
+        }
+
+        if (isResponsive) {
+          applyResponsiveContentMinHeight();
         }
       } else {
         /* strict mode */

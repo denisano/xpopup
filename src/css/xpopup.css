@@ -145,8 +145,9 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
    а у контейнера, шапки и подвала — скруглений. Специфичность селектора
    выше, чем у правил скинов, поэтому !important не нужен. */
 .b-xpopup__box.b-xpopup_screen_true {
-  --xpopup_border-radius: 0;
-  --xpopup__box_padding: 0;
+  --xpopup_border-radius: 0px;
+  /* calc(0px), а не 0px: минификатор убирает единицу у 0px, и calc(0px - var(...)) становится невалидным */
+  --xpopup__box_padding: calc(0px);
 }
 
 .b-xpopup__content-container {
@@ -317,8 +318,9 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 
 /* Responsive: убираем скругления */
 .b-xpopup.b-xpopup_responsive {
-  --xpopup_border-radius: 0;
-  --xpopup__box_padding: 0;
+  --xpopup_border-radius: 0px;
+  /* calc(0px), а не 0px: минификатор убирает единицу у 0px, и calc(0px - var(...)) становится невалидным */
+  --xpopup__box_padding: calc(0px);
 }
 
 /* ============================================================

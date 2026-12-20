@@ -88,30 +88,25 @@
     /**
      * Возвращает true, если используется смартфон.
      * Использует комбинацию: User Agent, pointer, touch, ширина экрана.
+     *
+     * Результат не кэшируем: ширина окна, ориентация и режим эмуляции
+     * устройства могут меняться на лету (resize, поворот экрана, DevTools),
+     * поэтому при повторном вызове нужно пересчитывать состояние.
      */
     isPhone() {
-      if (this._isPhone !== undefined) return this._isPhone;
-
       const ua = navigator.userAgent || "";
       const isMobileUA = /Mobi|Android|iPhone|iPod/i.test(ua);
       const hasCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
       const hasTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
       const smallScreen = window.innerWidth < 480;
 
-      this._isPhone =
-        smallScreen && (hasTouch || hasCoarsePointer || isMobileUA);
-      return this._isPhone;
+      return smallScreen && (hasTouch || hasCoarsePointer || isMobileUA);
     }
 
     /**
      * Возвращает true, если используется планшет.
      */
-    // isTablet(winData) {
-    //   return window.innerWidth >= 480 && window.innerWidth < 1024;
-    // }
     isTablet() {
-      if (this._isTablet !== undefined) return this._isTablet;
-
       const ua = navigator.userAgent || "";
       const isTabletUA =
         /iPad|Tablet|PlayBook/i.test(ua) ||
@@ -120,9 +115,7 @@
       const hasTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
       const mediumScreen = window.innerWidth >= 480 && window.innerWidth < 1024;
 
-      this._isTablet =
-        mediumScreen && (hasTouch || hasCoarsePointer || isTabletUA);
-      return this._isTablet;
+      return mediumScreen && (hasTouch || hasCoarsePointer || isTabletUA);
     }
 
     /**
