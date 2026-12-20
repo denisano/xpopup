@@ -518,6 +518,14 @@
       }
 
       el._resizeObserver = new ResizeObserver(function (entries) {
+        // Пока для текущего окна грузится новый контент, контейнер держит
+        // прежнюю высоту, чтобы окно не схлопывалось. Не пересчитываем
+        // размеры по промежуточному пустому состоянию.
+        const currentWinData = $.xpopup.getStorage().getCurrentWindow();
+        if (currentWinData && currentWinData._updatingContent) {
+          return;
+        }
+
         var newWidth = el.$contentContainer.outerWidth();
         var newHeight = el.$contentContainer.outerHeight();
 
@@ -1926,6 +1934,7 @@
 
       // Вставка контента
       win._setContent(winData, oldWinData);
+      delete winData._updatingContent;
       win._updateBoxSize();
 
       // Показываем бокс — контент готов к отображению
@@ -2396,6 +2405,17 @@
       const st = this.getStorage();
       const el = st.getElements();
 
+      // Запоминаем высоту окна до очистки: пока грузится новый контент,
+      // контейнер остаётся карточкой прежнего размера с лоадером по центру,
+      // а не схлопывается до тонкой полоски. Размер сбросится при рендере
+      // нового контента в _updateContainerSizes().
+      const prevHeight =
+        el.$container && el.$container.length
+          ? el.$container.outerHeight()
+          : 0;
+
+      winData._updatingContent = true;
+
       if (winData._req && typeof winData._req.abort === "function") {
         winData._req.abort();
       }
@@ -2413,6 +2433,10 @@
       const plugin = $.xpopup.pluginGetContentTypePlugin(oldType);
       if (plugin && typeof plugin.disposeContent === "function") {
         plugin.disposeContent(winData, el);
+      }
+
+      if (prevHeight > 0 && el.$container && el.$container.length) {
+        el.$container.css("min-height", Math.ceil(prevHeight) + "px");
       }
     }
 

@@ -404,6 +404,50 @@ test("update() replaces inline content and restores previous inline node", () =>
   assert.ok(window.document.querySelector("body > #pop2"));
 });
 
+test("chained inline windows replace previous content instead of appending", () => {
+  const { window, $ } = createEnv();
+
+  const contentContainer = () =>
+    window.document.querySelector(".b-xpopup__content");
+
+  const firstId = $.xpopup.open({
+    type: "inline",
+    headerCaption: "Step 1",
+    content: '<div class="step-one">Step one</div>',
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  assert.equal(contentContainer().children.length, 1);
+  assert.equal(contentContainer().textContent.trim(), "Step one");
+
+  // Открываем второе окно несколько раз — контент не должен накапливаться.
+  for (let i = 0; i < 3; i++) {
+    $.xpopup.open({
+      type: "inline",
+      headerCaption: "Step 2",
+      backBtn: true,
+      content: '<div class="step-two">Step two</div>',
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+
+    assert.equal(contentContainer().children.length, 1);
+    assert.equal(contentContainer().textContent.trim(), "Step two");
+  }
+
+  // Возврат по цепочке также заменяет контент, а не добавляет его.
+  for (let i = 0; i < 5 && $.xpopup.getCurrentWindow().id !== firstId; i++) {
+    $.xpopup.back();
+    assert.equal(contentContainer().children.length, 1);
+  }
+  assert.equal($.xpopup.getCurrentWindow().id, firstId);
+  assert.equal(contentContainer().children.length, 1);
+  assert.equal(contentContainer().textContent.trim(), "Step one");
+
+  $.xpopup.close();
+});
+
 test("update() updates content of a background window by id", () => {
   const { window, $ } = createEnv({
     body: `
@@ -545,6 +589,57 @@ test("update() reloads AJAX content and ignores stale responses", async () => {
   );
 
   $.xpopup.close();
+});
+
+test("update() keeps window height while new content is loading", () => {
+  const { window, $ } = createEnv();
+
+  const calls = [];
+  $.ajax = (opts) => {
+    const req = {
+      opts,
+      abort() {},
+    };
+    calls.push(req);
+    return req;
+  };
+
+  $.xpopup.open({
+    type: "ajax",
+    content: "https://example.com/first",
+    headerCaption: "AJAX",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  const originalOuterHeight = $.fn.outerHeight;
+  $.fn.outerHeight = function () {
+    return 320;
+  };
+
+  try {
+    $.xpopup.update({ content: "https://example.com/second" });
+
+    const container = window.document.querySelector(
+      ".b-xpopup__content-container",
+    );
+    assert.equal(container.style.minHeight, "320px");
+
+    calls[1].opts.success(
+      "<div class='ajax-second'>Second</div>",
+      "success",
+      calls[1],
+    );
+    assert.equal(container.style.minHeight, "");
+    assert.equal(
+      window.document.querySelector(".b-xpopup__content .ajax-second")
+        .textContent,
+      "Second",
+    );
+  } finally {
+    $.fn.outerHeight = originalOuterHeight;
+    $.xpopup.close();
+  }
 });
 
 test("update() changes content type and ignores unknown id-only open", () => {

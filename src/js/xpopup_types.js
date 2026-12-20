@@ -265,7 +265,28 @@
       if (xpopupApi.isDebug())
         console.debug("XpopupInlineContent.disposeContent()", activeWinData);
 
+      // Контент, взятый из документа по селектору, вернётся на своё место
+      // через _putDetachedElementsBack(). А контент, заданный строкой/DOM
+      // (winData.opts.html), возвращать некуда — его нужно удалить. Иначе при
+      // открытии следующего окна в том же боксе (цепочки окон, кнопка
+      // «Назад») старый контент оставался в контейнере и содержимое окон
+      // накапливалось.
       this._putDetachedElementsBack(elements, activeWinData);
+
+      if (elements.$content) {
+        const contentNode = elements.$content[0];
+        // Восстановленный в документе inline-элемент уже не лежит внутри
+        // попапа — его удалять нельзя.
+        if (
+          contentNode &&
+          elements.$contentContainer &&
+          elements.$contentContainer[0] &&
+          $.contains(elements.$contentContainer[0], contentNode)
+        ) {
+          elements.$content.remove();
+        }
+        elements.$content = null;
+      }
 
       if (elements.$header) {
         elements.$header.remove();
