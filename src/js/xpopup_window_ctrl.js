@@ -1913,9 +1913,15 @@
       const win = this;
       let actionsHtml = "";
 
+      const gallery = $.xpopup.pluginGet("gallery");
+      const isError = !!(
+        gallery &&
+        typeof gallery.isError === "function" &&
+        gallery.isError(winData)
+      );
       const zoomScale = win._getImageZoomScale(winData);
       const showZoom =
-        zoomScale > 1 && winData.opts.imageZoomAction !== "none";
+        !isError && zoomScale > 1 && winData.opts.imageZoomAction !== "none";
 
       if (showZoom) {
         const iconTitle = xpopupApi.t("Label__ZoomIn", null, winData);

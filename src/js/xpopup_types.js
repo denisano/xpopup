@@ -673,6 +673,18 @@
             console.warn("XPopup Image Error:", errMsg);
           }
 
+          if (
+            gallery &&
+            typeof gallery.markError === "function" &&
+            winData._gallery
+          ) {
+            gallery.markError(
+              winData,
+              imgSrc,
+              winData.$img && winData.$img[0],
+            );
+          }
+
           //Just apply new content. Do not rebuild window options.
           tmplData.text = errMsg;
           const content = xpopupUtils.renderTemplate(

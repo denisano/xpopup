@@ -515,11 +515,12 @@ test("image gallery vertical swipe still closes the window", async () => {
   assert.equal($.xpopup.isOpen(), false);
 });
 
-test("gallery waits for an unloaded frame and stays on current on error", async () => {
+test("gallery waits for frame, shows error slide and keeps navigating past it", async () => {
   const { window, $ } = createEnv({ body: galleryMarkup(4) });
   const { winData } = openGallery($, window, { preloader: false });
   const meta = winData._gallery;
   const secondSrc = meta.items[1].src;
+  const thirdSrc = meta.items[2].src;
 
   assert.equal(meta.cache[secondSrc], undefined);
   $(".b-xpopup__arrow_right").trigger("click");
@@ -530,21 +531,108 @@ test("gallery waits for an unloaded frame and stays on current on error", async 
   const loading = meta.cache[secondSrc];
   assert.ok(loading && loading.status === "loading");
 
+  // Ошибка загрузки показывает карточку ошибки и не блокирует листание.
   loading.img.onerror();
   await wait(20);
-  assert.equal(meta.index, 0);
+  assert.equal(meta.index, 1);
   assert.equal(meta.cache[secondSrc].status, "error");
-  assert.equal($(".b-xpopup__image-title").text(), "Image 1");
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.equal($(".b-xpopup__gallery-counter").text(), "2 / 4");
+  assert.equal($(".b-xpopup-image__slide_error").length, 1);
+  assert.equal($(".b-xpopup-image__error").length, 1);
+  assert.match($(".b-xpopup-image__error").text(), /example\.com\/2\.jpg/);
+  assert.equal($(".b-xpopup-image__error em").length, 1);
+  assert.equal($(".b-xpopup-image__img").length, 0);
+  assert.equal($(".b-xpopup__image-action_zoom").length, 0);
+  assert.equal($(".b-xpopup__arrow_left").length, 1);
+  assert.equal($(".b-xpopup__arrow_right").length, 1);
+  assert.equal(meta.cache[thirdSrc], undefined, "preloader:false не грузит соседей");
 
-  // Повторный клик повторяет загрузку; после успеха плавно переходим.
+  // Следующий кадр загружается и листается дальше.
   $(".b-xpopup__arrow_right").trigger("click");
-  const retry = meta.cache[secondSrc];
-  assert.ok(retry && retry.status === "loading");
-  assert.notEqual(retry, loading);
-  retry.img.onload();
+  const third = meta.cache[thirdSrc];
+  assert.ok(third && third.status === "loading");
+  third.img.onload();
+  await wait(20);
+  assert.equal(meta.index, 2);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 3");
+  assert.equal($(".b-xpopup-image__img").length, 1);
+
+  // Назад к битому кадру — он берётся из кэша ошибки без нового запроса.
+  $(".b-xpopup__arrow_left").trigger("click");
   await wait(20);
   assert.equal(meta.index, 1);
+  assert.equal(meta.cache[secondSrc].status, "error");
+  assert.equal($(".b-xpopup-image__slide_error").length, 1);
+});
+
+test("gallery drag shows and commits error slide", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window, { preloader: false });
+  const meta = winData._gallery;
+  const gallery = $.xpopup.pluginGet("gallery");
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+
+  gallery.markError(winData, meta.items[1].src, null);
+
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 600, y: 300 }));
+  window.dispatchEvent(pointerEvent(window, "pointermove", { x: 400, y: 300 }));
+
+  assert.equal(state.drag.mode, "horizontal");
+  assert.equal(
+    state.neighbor.slide.style.transform,
+    `translate3d(${window.innerWidth - 200}px, 0px, 0px)`,
+  );
+  assert.equal(
+    state.neighbor.slide.querySelectorAll(".b-xpopup-image__error").length,
+    1,
+  );
+
+  window.dispatchEvent(pointerEvent(window, "pointerup", { x: 400, y: 300 }));
+  await wait(20);
+
+  assert.equal(meta.index, 1);
   assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.equal($(".b-xpopup-image__slide_error").length, 1);
+  assert.equal($(".b-xpopup-image__error").length, 1);
+});
+
+test("initial broken image shows error slide and allows navigation away", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const trigger = window.document.querySelector(".b-xpopup-gallery");
+  $.xpopup.open(
+    {
+      type: "image",
+      boxAnimation: false,
+      bgAnimation: false,
+      preloader: false,
+    },
+    trigger,
+  );
+  const winData = $.xpopup.getStorage().getCurrentWindow();
+  winData.$img.trigger("error");
+  await wait(20);
+
+  const meta = winData._gallery;
+  assert.equal(meta.index, 0);
+  assert.equal(meta.cache[meta.items[0].src].status, "error");
+  assert.equal($(".b-xpopup-image__slide_error").length, 1);
+  assert.equal($(".b-xpopup-image__img").length, 0);
+  assert.match($(".b-xpopup-image__error").text(), /example\.com\/1\.jpg/);
+  assert.equal($(".b-xpopup__image-text").text(), "");
+  assert.equal($(".b-xpopup__gallery-counter").text(), "1 / 3");
+
+  $(".b-xpopup__arrow_right").trigger("click");
+  const next = meta.cache[meta.items[1].src];
+  assert.ok(next && next.status === "loading");
+  next.img.onload();
+  await wait(20);
+
+  assert.equal(meta.index, 1);
+  assert.equal($(".b-xpopup-image__img").length, 1);
+  assert.equal($(".b-xpopup-image__slide_error").length, 0);
 });
 
 test("gallery switches instantly with prefers-reduced-motion or without Element.animate", async () => {

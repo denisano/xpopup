@@ -274,8 +274,9 @@
       if (!item || !item.src) return null;
       const src = item.src;
       let entry = meta.cache[src];
-      // Ошибочную загрузку разрешаем повторить при следующем запросе.
-      if (entry && entry.status !== "error") return entry;
+      // Статус (загружено/ошибка) кэшируется на время жизни окна галереи,
+      // чтобы битый кадр не запрашивался повторно при каждом листании.
+      if (entry) return entry;
 
       const image = new Image();
       entry = {
@@ -292,7 +293,8 @@
         image.onload = null;
         image.onerror = null;
         entry.waiters.forEach(function (resolve) {
-          resolve(status === "loaded");
+          // И загруженный, и ошибочный кадр считаются готовыми к показу.
+          resolve(status === "loaded" || status === "error");
         });
         entry.waiters = [];
       };
@@ -334,18 +336,66 @@
       }
     }
 
-    isLoaded(winData, index) {
+    /** Помечает текущее изображение как ошибочное (после неудачного fetch). */
+    markError(winData, src, imageEl) {
       const meta = winData && winData._gallery;
-      if (!meta || !meta.cache) return false;
+      if (!meta || !meta.cache || !src) return;
+      const previous = meta.cache[src];
+      const entry = {
+        src: src,
+        img: imageEl || null,
+        status: "error",
+        waiters: [],
+      };
+      meta.cache[src] = entry;
+      if (previous) {
+        if (previous.img && previous.img !== imageEl) {
+          try {
+            previous.img.onload = null;
+            previous.img.onerror = null;
+            previous.img.src = "";
+          } catch (e) {
+            /* игнорируем */
+          }
+        }
+        previous.waiters.forEach(function (resolve) {
+          resolve(true);
+        });
+        previous.waiters = [];
+      }
+    }
+
+    isLoaded(winData, index) {
+      return this._getStatus(winData, index) === "loaded";
+    }
+
+    /** Статус кадра в кэше: 'loaded', 'error', 'loading' или null. */
+    _getStatus(winData, index) {
+      const meta = winData && winData._gallery;
+      if (!meta || !meta.cache) return null;
       const item = meta.items[index];
-      if (!item || !item.src) return false;
+      if (!item || !item.src) return null;
       const entry = meta.cache[item.src];
-      return !!(entry && entry.status === "loaded");
+      return entry ? entry.status : null;
+    }
+
+    /** Кадр можно показывать: он загружен либо загрузка завершилась ошибкой. */
+    isReady(winData, index) {
+      const status = this._getStatus(winData, index);
+      return status === "loaded" || status === "error";
+    }
+
+    /** Текущий кадр галереи не загрузился (показываем карточку ошибки). */
+    isError(winData, index) {
+      const meta = winData && winData._gallery;
+      const target = index === undefined ? (meta ? meta.index : -1) : index;
+      return this._getStatus(winData, target) === "error";
     }
 
     _preloadAround(winData, index) {
       const meta = winData && winData._gallery;
       if (!meta || !meta.cache) return;
+      if (winData.opts.preloader === false) return;
 
       if (meta.preloadTimer) {
         clearTimeout(meta.preloadTimer);
@@ -404,21 +454,41 @@
       return window.innerWidth || 1;
     }
 
-    _makeSlide(item, src) {
+    /** Заполняет слайд карточкой ошибки для незагрузившегося кадра. */
+    _fillErrorSlide(slide, winData, item) {
+      slide.classList.add("b-xpopup-image__slide_error");
+      slide.innerHTML = "";
+      const message = document.createElement("div");
+      message.className = "b-xpopup-image__error";
+      // Строка перевода уже экранирует URL и может содержать <em> для акцента.
+      message.innerHTML = xpopupApi.t(
+        "Msg__The_image_Xurl_is_not_available",
+        { url: (item && item.src) || "" },
+        winData,
+      );
+      slide.appendChild(message);
+    }
+
+    _makeSlide(winData, item, status) {
       const slide = document.createElement("div");
       slide.className = "b-xpopup-image__slide";
+      if (status === "error") {
+        this._fillErrorSlide(slide, winData, item);
+        return { slide: slide, img: null, status: status };
+      }
       const img = document.createElement("img");
       img.className = "b-xpopup-image__img";
       img.setAttribute("draggable", "false");
-      if (src || item.src) img.src = src || item.src;
+      if (item.src) img.src = item.src;
       if (item.title) img.alt = item.title;
       slide.appendChild(img);
-      return { slide: slide, img: img };
+      return { slide: slide, img: img, status: "loaded" };
     }
 
     _neighborSlide(state, targetIndex, direction) {
       const item = state.winData._gallery.items[targetIndex];
-      const made = this._makeSlide(item, item.src);
+      const status = this._getStatus(state.winData, targetIndex);
+      const made = this._makeSlide(state.winData, item, status);
       made.slide.classList.add("b-xpopup-image__slide_neighbor");
       const width = this._sceneWidth(state);
       const sign = direction === "right" ? 1 : -1;
@@ -674,8 +744,9 @@
 
     /**
      * Переход к соседнему изображению.
-     * Навигация по клику/клавише выполняется только если кадр загружен;
-     * иначе кадр ставится в очередь загрузки, а текущий остаётся на месте.
+     * Навигация по клику/клавише выполняется только если кадр готов (загружен
+     * или завершился ошибкой); иначе кадр ставится в очередь загрузки,
+     * а текущий остаётся на месте.
      */
     go(direction) {
       const st = xpopupApi.getStorage();
@@ -750,26 +821,23 @@
         return this._runTransition(state, targetIndex, direction, 0, false);
       }.bind(this);
 
-      if (this.isLoaded(winData, targetIndex)) {
+      if (this.isReady(winData, targetIndex)) {
         return startTransition();
       }
 
       // Кадр ещё не загружен: остаёмся на текущем и переходим после загрузки.
-      // При ошибке загрузки текущий кадр не меняется.
+      // Битый кадр тоже показываем (карточкой ошибки), чтобы его можно было
+      // пролистнуть дальше.
       const entry = this._requestItem(winData, targetIndex);
       if (!entry) return false;
       return new Promise(function (resolve) {
-        const onLoaded = function (loaded) {
-          if (!loaded) {
-            resolve(false);
-            return;
-          }
-          resolve(startTransition());
+        const onReady = function (ready) {
+          resolve(ready ? startTransition() : false);
         };
         if (entry.waiters) {
-          entry.waiters.push(onLoaded);
+          entry.waiters.push(onReady);
         } else {
-          onLoaded(entry.status === "loaded");
+          onReady(entry.status === "loaded" || entry.status === "error");
         }
       });
     }
@@ -803,7 +871,7 @@
       drag.direction = direction;
       const targetIndex = this.getNeighborIndex(state.winData, direction);
 
-      if (targetIndex !== -1 && this.isLoaded(state.winData, targetIndex)) {
+      if (targetIndex !== -1 && this.isReady(state.winData, targetIndex)) {
         let neighbor = state.neighbor;
         if (
           !neighbor ||
@@ -1180,6 +1248,14 @@
         if (item && item.src && !meta.cache[item.src]) {
           if (img && img.complete && img.naturalWidth > 0) {
             this.markLoaded(winData, item.src, img);
+          }
+        }
+        // Стартовый битый кадр показываем так же, как при листании.
+        if (this.isError(winData, meta.index)) {
+          this._fillErrorSlide(state.slide, winData, item);
+          state.img = null;
+          if (el.$content) {
+            el.$content.find(".b-xpopup__image-text").text("").hide();
           }
         }
       }

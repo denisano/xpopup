@@ -891,6 +891,7 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
    .b-xpopup-image__scene        — сцена карусели (relative, обрезает слайды)
    .b-xpopup-image__slide        — слайд кадра (absolute, центрирует img)
    .b-xpopup-image__img          — само изображение
+   .b-xpopup-image__error        — карточка ошибки для битого кадра
 */
 
 /* Контейнер — на весь экран */
@@ -932,6 +933,22 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   justify-content: center;
   pointer-events: none;
   will-change: transform;
+}
+
+/* Ошибка загрузки кадра: остаётся листаемым слайдом галереи */
+.b-xpopup-image__error {
+  max-width: min(520px, 80%);
+  padding: 24px 28px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .b-xpopup__size-holder {
