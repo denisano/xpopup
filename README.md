@@ -67,11 +67,13 @@
 <link rel="stylesheet" href="xpopup/src/css/xpopup-skins.css">
 
 <!-- Порядок важен: jquery.xpopup.js должен загружаться первым,
-     xpopup_utils.js — до xpopup_window_ctrl.js и xpopup_types.js -->
+     xpopup_utils.js — до xpopup_window_ctrl.js и xpopup_types.js,
+     xpopup_gallery.js — между xpopup_window_ctrl.js и xpopup_types.js -->
 <script src="xpopup/src/js/jquery.xpopup.js"></script>
 <script src="xpopup/src/js/xpopup_utils.js"></script>
 <script src="xpopup/src/js/xpopup_storage.js"></script>
 <script src="xpopup/src/js/xpopup_window_ctrl.js"></script>
+<script src="xpopup/src/js/xpopup_gallery.js"></script>
 <script src="xpopup/src/js/xpopup_types.js"></script>
 <script src="xpopup/src/js/xpopup_autorun.js"></script><!-- опционально: data-xpopup-open/close/back -->
 ```
@@ -153,6 +155,7 @@ xpopup/
 │       ├── xpopup_utils.js     # Утилиты
 │       ├── xpopup_storage.js   # Управление состоянием
 │       ├── xpopup_window_ctrl.js # Рендеринг, анимации
+│       ├── xpopup_gallery.js  # Карусель галереи изображений
 │       ├── xpopup_types.js     # Плагины контента
 │       └── xpopup_autorun.js   # Автооткрытие по data-атрибутам и хэшу
 ├── dist/                        # Минифицированные сборки (build_dist.sh)

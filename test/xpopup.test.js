@@ -15,6 +15,7 @@ const CORE_SCRIPTS = [
 const FULL_SCRIPTS = [
   ...CORE_SCRIPTS,
   "xpopup_window_ctrl.js",
+  "xpopup_gallery.js",
   "xpopup_types.js",
 ];
 
@@ -200,40 +201,446 @@ test("storage compares numeric and string ids consistently", () => {
   );
 });
 
-test("gallery preload cache and timer are cleared on close", async () => {
-  const items = Array.from(
-    { length: 10 },
-    (_, i) =>
-      `<a href="https://example.com/${i}.jpg" rel="xbox[test]" class="b-xpopup-gallery">${i}</a>`,
-  ).join("");
-  const { window, $ } = createEnv({
-    body: `<div id="gallery">${items}</div>`,
-  });
-  const triggerEl = window.document.querySelector(".b-xpopup-gallery");
+function finishImageLoad(window, winData) {
+  const img = winData.$img && winData.$img[0];
+  assert.ok(img, "image loader element should exist");
+  Object.defineProperty(img, "complete", { value: true, configurable: true });
+  Object.defineProperty(img, "width", { value: 100, configurable: true });
+  winData.$img.trigger("load");
+}
 
+function loadPreloaded(winData) {
+  const meta = winData && winData._gallery;
+  if (!meta || !meta.cache) return;
+  Object.keys(meta.cache).forEach((src) => {
+    const entry = meta.cache[src];
+    if (entry && entry.status === "loading" && entry.img && entry.img.onload) {
+      entry.img.onload();
+    }
+  });
+}
+
+function galleryMarkup(count, { id = "test" } = {}) {
+  const items = Array.from({ length: count }, (_, i) => {
+    const n = i + 1;
+    return `<a href="https://example.com/${n}.jpg" rel="xbox[${id}]" class="b-xpopup-gallery" title="Image ${n}">${n}</a>`;
+  }).join("");
+  return `<div id="gallery">${items}</div>`;
+}
+
+function openGallery($, window, options = {}) {
+  const triggerEl = window.document.querySelector(".b-xpopup-gallery");
   $.xpopup.open(
     {
       type: "image",
-      content: triggerEl.getAttribute("href"),
-      preloader: true,
       boxAnimation: false,
       bgAnimation: false,
+      ...options,
     },
     triggerEl,
   );
-
   const winData = $.xpopup.getStorage().getCurrentWindow();
-  assert.ok(winData._galleryPreloadCache, "preload cache should be created");
-  assert.ok(winData._galleryPreloadTimer, "delayed preload should be scheduled");
+  finishImageLoad(window, winData);
+  return { triggerEl, winData };
+}
+
+function pointerEvent(window, type, { x, y, pointerId = 1, pointerType = "touch" }) {
+  const event = new window.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    clientX: { value: x },
+    clientY: { value: y },
+    pointerId: { value: pointerId },
+    pointerType: { value: pointerType },
+    isPrimary: { value: true },
+    button: { value: 0 },
+  });
+  return event;
+}
+
+test("gallery preload cache and timer are cleared on close", async () => {
+  const { window, $ } = createEnv({
+    body: galleryMarkup(10),
+  });
+  const { winData } = openGallery($, window, { preloader: true });
+  const meta = winData._gallery;
+  const elements = $.xpopup.getStorage().getElements();
+
+  assert.ok(meta && meta.cache, "preload cache should be created");
+  assert.ok(meta.preloadTimer, "delayed preload should be scheduled");
+  assert.equal(Object.keys(meta.cache).length, 6);
+  assert.ok(elements._galleryScene, "gallery scene should be attached");
 
   $.xpopup.close();
 
-  assert.equal(winData._galleryPreloadCache, null);
-  assert.equal(winData._galleryPreloadTimer, null);
+  assert.equal(winData._gallery, null);
+  assert.equal(meta.cache, null);
+  assert.equal(meta.preloadTimer, null);
+  assert.equal(elements._galleryScene, null);
 
   await wait(650);
-  assert.equal(winData._galleryPreloadCache, null);
-  assert.equal(winData._galleryPreloadTimer, null);
+  assert.equal(meta.cache, null);
+  assert.equal(meta.preloadTimer, null);
+});
+
+test("image gallery navigates smoothly in a single window with arrows, keyboard and queue", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const calls = stubAnimations(window);
+  const { winData } = openGallery($, window);
+  const st = $.xpopup.getStorage();
+  const gallery = $.xpopup.pluginGet("gallery");
+  const winId = winData.id;
+
+  loadPreloaded(winData);
+  calls.length = 0;
+
+  assert.equal(st.getBox().windows.length, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 1");
+  assert.equal($(".b-xpopup__gallery-counter").text(), "1 / 3");
+  assert.equal($(".b-xpopup-image__slide").length, 1);
+  assert.ok($(".b-xpopup__arrow_right").length);
+  assert.ok($(".b-xpopup__arrow_left").length);
+
+  // Быстрые клики подряд ставятся в очередь и обрабатываются по одному.
+  gallery.go("right");
+  gallery.go("right");
+  await wait(20);
+
+  assert.equal(winData._gallery.index, 2);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 3");
+  assert.equal($(".b-xpopup__gallery-counter").text(), "3 / 3");
+  assert.equal($(".b-xpopup-image__slide").length, 1);
+  assert.ok(
+    $(".b-xpopup-image__slide img").attr("src").endsWith("/3.jpg"),
+  );
+  assert.ok(winData.opts.content.endsWith("/3.jpg"));
+  assert.equal(st.getBox().windows.length, 1);
+  assert.equal(st.getCurrentWindow().id, winId);
+  assert.equal(st.getCurrentWindow(), winData);
+  assert.ok(
+    calls.some((c) => c.timing && c.timing.duration === 260),
+    "arrow navigation should animate slides",
+  );
+  assert.ok(
+    calls.every((c) =>
+      c.keyframes.every(
+        (frame) =>
+          Object.keys(frame).length === 1 &&
+          String(frame.transform).startsWith("translate3d("),
+      ),
+    ),
+    "slides should move only through translate3d",
+  );
+
+  // Переход по кругу (galleryLoop по умолчанию включён): с последнего на первый.
+  $(".b-xpopup__arrow_right").trigger("click");
+  await wait(20);
+  assert.equal(winData._gallery.index, 0);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 1");
+
+  // Клавиатура: стрелка вправо и влево.
+  $(window.document).trigger($.Event("keyup", { keyCode: 39 }));
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+
+  $(window.document).trigger($.Event("keyup", { keyCode: 37 }));
+  await wait(20);
+  assert.equal(winData._gallery.index, 0);
+  assert.equal($(".b-xpopup__gallery-counter").text(), "1 / 3");
+  assert.equal(st.getBox().windows.length, 1);
+});
+
+test("galleryLoop:false hides arrows at edges and keeps the current image", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window, { galleryLoop: false });
+  loadPreloaded(winData);
+
+  assert.equal($(".b-xpopup__arrow_left").length, 0);
+  assert.equal($(".b-xpopup__arrow_right").length, 1);
+
+  $(".b-xpopup__arrow_right").trigger("click");
+  await wait(20);
+  $(".b-xpopup__arrow_right").trigger("click");
+  await wait(20);
+
+  assert.equal(winData._gallery.index, 2);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 3");
+  assert.equal($(".b-xpopup__gallery-counter").text(), "3 / 3");
+  assert.equal($(".b-xpopup__arrow_right").length, 0);
+  assert.equal($(".b-xpopup__arrow_left").length, 1);
+
+  // На краю без loop навигация вправо не меняет кадр.
+  $(window.document).trigger($.Event("keyup", { keyCode: 39 }));
+  await wait(20);
+  assert.equal(winData._gallery.index, 2);
+
+  $(window.document).trigger($.Event("keyup", { keyCode: 37 }));
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+});
+
+test("image gallery drag follows pointer, commits past threshold and suppresses click", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const width = window.innerWidth;
+
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 600, y: 300 }));
+  window.dispatchEvent(pointerEvent(window, "pointermove", { x: 400, y: 300 }));
+
+  assert.ok(state.drag, "drag state should be active");
+  assert.equal(state.drag.mode, "horizontal");
+  assert.equal(state.slide.style.transform, "translate3d(-200px, 0px, 0px)");
+  assert.equal(
+    state.neighbor.slide.style.transform,
+    `translate3d(${width - 200}px, 0px, 0px)`,
+  );
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 2);
+
+  window.dispatchEvent(pointerEvent(window, "pointerup", { x: 400, y: 300 }));
+  await wait(20);
+
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
+  assert.equal(state.slide.style.transform, "");
+  assert.ok(state.suppressClickUntil > Date.now());
+
+  const click = new window.Event("click", { bubbles: true, cancelable: true });
+  window.document
+    .querySelector(".b-xpopup-image__img")
+    .dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true);
+});
+
+test("gallery horizontal drag is cancelled by pinch or second pointer", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 600, y: 300, pointerId: 1 }));
+  window.dispatchEvent(pointerEvent(window, "pointermove", { x: 500, y: 300, pointerId: 1 }));
+  assert.equal(state.drag.mode, "horizontal");
+  assert.equal(state.slide.style.transform, "translate3d(-100px, 0px, 0px)");
+
+  // Второй палец запускает pinch и прерывает горизонтальный drag.
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 300, y: 300, pointerId: 2 }));
+  assert.equal(state.drag, null, "drag should be cancelled by second pointer");
+  assert.ok(el._zoom && el._zoom.pinch, "zoom pinch should be active");
+  assert.equal(winData._gallery.index, 0);
+  await wait(20);
+  assert.equal(state.slide.style.transform, "");
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
+});
+
+test("gallery navigation during drag cancels drag and then navigates", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  stubAnimations(window);
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const gallery = $.xpopup.pluginGet("gallery");
+
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 600, y: 300 }));
+  window.dispatchEvent(pointerEvent(window, "pointermove", { x: 500, y: 300 }));
+  assert.equal(state.slide.style.transform, "translate3d(-100px, 0px, 0px)");
+
+  // Стрелка/клавиатура во время активного drag не конфликтуют с ним.
+  gallery.go("right");
+  assert.equal(state.drag, null, "drag should be cancelled by navigation");
+  assert.equal(winData._gallery.index, 0, "current frame waits for drag return");
+
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.equal(state.slide.style.transform, "");
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
+});
+
+test("image gallery drag returns below threshold and resists at no-loop edge", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window, { galleryLoop: false });
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+
+  // Небольшой свайп влево: ниже порога — плавный возврат на текущий кадр.
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 600, y: 300 }));
+  window.dispatchEvent(pointerEvent(window, "pointermove", { x: 540, y: 300 }));
+  assert.equal(state.slide.style.transform, "translate3d(-60px, 0px, 0px)");
+  window.dispatchEvent(pointerEvent(window, "pointerup", { x: 540, y: 300 }));
+  await wait(20);
+  assert.equal(winData._gallery.index, 0);
+  assert.equal(state.slide.style.transform, "");
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
+
+  // На первом кадре без loop свайп вправо упирается в край с сопротивлением.
+  state.suppressClickUntil = 0;
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 400, y: 300 }));
+  window.dispatchEvent(pointerEvent(window, "pointermove", { x: 600, y: 300 }));
+  const match = /translate3d\((-?[\d.]+)px/.exec(state.slide.style.transform);
+  assert.ok(match, "slide should be shifted with resistance");
+  const offset = parseFloat(match[1]);
+  assert.ok(offset > 0 && offset < 200, "edge offset should be resisted");
+  window.dispatchEvent(pointerEvent(window, "pointerup", { x: 600, y: 300 }));
+  await wait(20);
+  assert.equal(winData._gallery.index, 0);
+  assert.equal(state.slide.style.transform, "");
+});
+
+test("image gallery vertical swipe still closes the window", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  openGallery($, window);
+  const img = window.document.querySelector(".b-xpopup-image__img");
+
+  img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 400, y: 400 }));
+  window.dispatchEvent(pointerEvent(window, "pointermove", { x: 405, y: 280 }));
+  window.dispatchEvent(pointerEvent(window, "pointerup", { x: 405, y: 280 }));
+  await wait(20);
+
+  assert.equal($.xpopup.isOpen(), false);
+});
+
+test("gallery waits for an unloaded frame and stays on current on error", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(4) });
+  const { winData } = openGallery($, window, { preloader: false });
+  const meta = winData._gallery;
+  const secondSrc = meta.items[1].src;
+
+  assert.equal(meta.cache[secondSrc], undefined);
+  $(".b-xpopup__arrow_right").trigger("click");
+
+  // Пока кадр грузится — остаёмся на текущем.
+  assert.equal(meta.index, 0);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 1");
+  const loading = meta.cache[secondSrc];
+  assert.ok(loading && loading.status === "loading");
+
+  loading.img.onerror();
+  await wait(20);
+  assert.equal(meta.index, 0);
+  assert.equal(meta.cache[secondSrc].status, "error");
+  assert.equal($(".b-xpopup__image-title").text(), "Image 1");
+
+  // Повторный клик повторяет загрузку; после успеха плавно переходим.
+  $(".b-xpopup__arrow_right").trigger("click");
+  const retry = meta.cache[secondSrc];
+  assert.ok(retry && retry.status === "loading");
+  assert.notEqual(retry, loading);
+  retry.img.onload();
+  await wait(20);
+  assert.equal(meta.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+});
+
+test("gallery switches instantly with prefers-reduced-motion or without Element.animate", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  window.matchMedia = (media) => ({
+    matches: media.includes("prefers-reduced-motion"),
+    media,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  });
+  const calls = stubAnimations(window);
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+  calls.length = 0;
+
+  $(".b-xpopup__arrow_right").trigger("click");
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.equal(calls.length, 0, "no slide animation in reduced motion");
+
+  // Без Element.animate переключение тоже мгновенное и безопасное.
+  const env2 = createEnv({ body: galleryMarkup(3) });
+  const opened2 = openGallery(env2.$, env2.window);
+  loadPreloaded(opened2.winData);
+  env2.window.Element.prototype.animate = undefined;
+  env2.$(".b-xpopup__arrow_right").trigger("click");
+  assert.equal(opened2.winData._gallery.index, 1);
+  assert.equal(env2.$(".b-xpopup__image-title").text(), "Image 2");
+});
+
+test("image gallery updates download/share metadata and title for each frame", async () => {
+  const body = `
+    <div id="gallery">
+      <a class="b-xpopup-gallery" data-xpopup-gallery-id="meta" href="https://example.com/a.jpg" title="A" data-xpopup-download-url="https://example.com/dl-a.jpg" data-xpopup-share="true">A</a>
+      <a class="b-xpopup-gallery" data-xpopup-gallery-id="meta" href="https://example.com/b.jpg" title="B" data-xpopup-download-url="https://example.com/dl-b.jpg">B</a>
+    </div>`;
+  const { window, $ } = createEnv({ body });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  assert.equal(
+    $(".b-xpopup__image-action_download").attr("href"),
+    "https://example.com/dl-a.jpg",
+  );
+  assert.equal($(".b-xpopup__image-action_share").length, 1);
+
+  $(".b-xpopup__arrow_right").trigger("click");
+  await wait(20);
+
+  assert.equal(winData.opts.content, "https://example.com/b.jpg");
+  assert.equal(winData.opts.downloadUrl, "https://example.com/dl-b.jpg");
+  assert.equal(winData.opts.share, undefined);
+  assert.equal(
+    $(".b-xpopup__image-action_download").attr("href"),
+    "https://example.com/dl-b.jpg",
+  );
+  assert.equal($(".b-xpopup__image-action_share").length, 0);
+  assert.equal($(".b-xpopup__image-title").text(), "B");
+});
+
+test("single image gallery has no arrows or counter and ignores navigation", () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(1) });
+  const { winData } = openGallery($, window);
+  const gallery = $.xpopup.pluginGet("gallery");
+
+  assert.equal($(".b-xpopup__arrow_left").length, 0);
+  assert.equal($(".b-xpopup__arrow_right").length, 0);
+  assert.equal($(".b-xpopup__gallery-counter").css("display"), "none");
+  assert.equal(gallery.isActive(winData), false);
+  assert.equal(gallery.go("right"), true);
+  assert.equal(winData._gallery.index, 0);
+  assert.equal(window.document.querySelectorAll(".b-xpopup-image__slide").length, 1);
+});
+
+test("explicit leftArrowData still opens a chained window for regular popups", () => {
+  const { $ } = createEnv({
+    body: `<div id="one" style="display:none">One</div><div id="two" style="display:none">Two</div>`,
+  });
+
+  $.xpopup.open({
+    type: "inline",
+    content: "#one",
+    leftArrowData: { type: "inline", content: "#two" },
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  assert.equal($(".b-xpopup__arrow_left").length, 1);
+  $(".b-xpopup__arrow_left").trigger("click");
+  assert.equal($.xpopup.getStorage().getBox().windows.length, 2);
+  assert.equal(
+    $.xpopup.getStorage().getCurrentWindow().opts.content,
+    "#two",
+  );
 });
 
 test("autorun opens direct xpopup hash link", async () => {
@@ -403,7 +810,7 @@ test("update() replaces inline content and restores previous inline node", () =>
     "Second content",
   );
   assert.equal(
-    window.document.querySelector(".b-x-popup__content #pop1"),
+    window.document.querySelector(".b-xpopup__content #pop1"),
     null,
   );
   // Старый inline-узел возвращён на исходное место в документе
@@ -411,11 +818,6 @@ test("update() replaces inline content and restores previous inline node", () =>
   assert.equal($.xpopup.getWindow(id).opts.content, "#pop2");
 
   $.xpopup.update({ html: '<div class="raw-html">Raw HTML content</div>' });
-  assert.equal(
-    window.document.querySelector(".b-x-popup__content .raw-html")
-      ?.textContent,
-    undefined,
-  );
   assert.equal(
     window.document.querySelector(".b-xpopup__content .raw-html").textContent,
     "Raw HTML content",

@@ -23,6 +23,7 @@ mkdir -p dist/js dist/css
   src/js/xpopup_utils.js \
   src/js/xpopup_storage.js \
   src/js/xpopup_window_ctrl.js \
+  src/js/xpopup_gallery.js \
   src/js/xpopup_types.js \
   src/js/xpopup_autorun.js
 

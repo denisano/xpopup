@@ -454,7 +454,11 @@
 <div class="b-xpopup__content-inner">
   <div class="b-xpopup__size-holder b-xpopup-image">
     <div class="b-xpopup-image__anim-layer">
-      <img src="{src}" class="b-xpopup-image__img" />
+      <div class="b-xpopup-image__scene">
+        <div class="b-xpopup-image__slide">
+          <img src="{src}" class="b-xpopup-image__img" draggable="false" />
+        </div>
+      </div>
     </div>
     <div class="b-xpopup__image-text">{text}</div>
   </div>
@@ -499,11 +503,14 @@
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
       const newWinData = st.getBoxNewWindow();
+      const gallery = $.xpopup.pluginGet("gallery");
 
       // Останавливаем фоновую предзагрузку галереи и освобождаем кэш
-      this._clearGalleryPreloadCache(winData);
-      if (newWinData && newWinData !== winData) {
-        this._clearGalleryPreloadCache(newWinData);
+      if (gallery && typeof gallery.release === "function") {
+        gallery.release(winData);
+        if (newWinData && newWinData !== winData) {
+          gallery.release(newWinData);
+        }
       }
 
       // Отменяем загрузку текущего изображения
@@ -527,34 +534,14 @@
       }
     }
 
-    /**
-     * Останавливает отложенную предзагрузку и очищает кэш изображений галереи.
-     * Обязательно вызывается при закрытии/удалении окна, чтобы не держать
-     * Image-объекты и DOM-замыкания после закрытия попапа.
-     */
-    _clearGalleryPreloadCache(winData) {
-      if (!winData) return;
-
-      if (winData._galleryPreloadTimer) {
-        clearTimeout(winData._galleryPreloadTimer);
-        winData._galleryPreloadTimer = null;
-      }
-
-      const cache = winData._galleryPreloadCache;
-      if (cache) {
-        Object.keys(cache).forEach((key) => {
-          const image = cache[key];
-          if (image) image.src = "";
-        });
-      }
-      winData._galleryPreloadCache = null;
-    }
-
     disposeContent(activeWinData, elements) {
       if (xpopupApi.isDebug())
         console.debug("XpopupImageContent.disposeContent()", activeWinData);
 
-      this._clearGalleryPreloadCache(activeWinData);
+      const gallery = $.xpopup.pluginGet("gallery");
+      if (gallery && typeof gallery.dispose === "function") {
+        gallery.dispose(activeWinData, elements);
+      }
 
       if (elements.$content) {
         elements.$content.hide().remove();
@@ -591,161 +578,29 @@
       // очищаются в disposeContent()/onWindowDisposeBefore() при закрытии окна.
     }
 
-    /**
-     * Предзагружает соседние изображения и кэширует их для мгновенного показа.
-     * Логика:
-     * - Сначала грузим 5 вперёд (куда обычно листают)
-     * - Потом 2 назад
-     * - Остальные — в фоне через 500ms, когда текущее изображение уже показано
-     *
-     * @param {object} winData - данные текущего окна
-     * @param {HTMLElement} triggerEl - элемент-триггер
-     */
-    _preloadGalleryImages(winData, triggerEl) {
-      const rel = triggerEl.getAttribute("rel");
-      if (!rel || !winData.opts.preloader) {
-        return;
-      }
-
-      // Перезапуск предзагрузки для того же окна не должен оставлять старый таймер.
-      if (winData._galleryPreloadTimer) {
-        clearTimeout(winData._galleryPreloadTimer);
-        winData._galleryPreloadTimer = null;
-      }
-
-      if (!winData._galleryPreloadCache) {
-        winData._galleryPreloadCache = {};
-      }
-
-      const galleryItems = triggerEl.parentElement.querySelectorAll(
-        `.b-xpopup-gallery[rel="${rel}"]`,
-      );
-
-      const currentIndex = winData.galleryItemIndex;
-      const totalItems = galleryItems.length;
-
-      // Приоритетная предзагрузка: вперёд больше, чем назад
-      // Вперёд: 5 изображений, назад: 2 изображения
-      const forwardRange = Math.min(5, totalItems - currentIndex - 1);
-      const backwardRange = Math.min(2, currentIndex);
-
-      let preloadedCount = 0;
-
-      // Сначала грузим вперёд (приоритетно)
-      for (let i = 1; i <= forwardRange; i++) {
-        const item = galleryItems[currentIndex + i];
-        if (item) {
-          const href = item.getAttribute("href");
-          if (href && !winData._galleryPreloadCache[href]) {
-            const imagePreloader = new Image();
-            imagePreloader.src = href;
-            winData._galleryPreloadCache[href] = imagePreloader;
-            preloadedCount++;
-            item.classList.add("_preloaded");
-          }
-        }
-      }
-
-      // Затем грузим назад
-      for (let i = 1; i <= backwardRange; i++) {
-        const item = galleryItems[currentIndex - i];
-        if (item) {
-          const href = item.getAttribute("href");
-          if (href && !winData._galleryPreloadCache[href]) {
-            const imagePreloader = new Image();
-            imagePreloader.src = href;
-            winData._galleryPreloadCache[href] = imagePreloader;
-            preloadedCount++;
-            item.classList.add("_preloaded");
-          }
-        }
-      }
-
-      // Фоновая загрузка остальных (не спеша, после паузы)
-      if (totalItems > forwardRange + backwardRange + 1) {
-        winData._galleryPreloadTimer = setTimeout(() => {
-          winData._galleryPreloadTimer = null;
-          const cache = winData._galleryPreloadCache;
-          if (!cache) return;
-
-          galleryItems.forEach((item, index) => {
-            // Пропускаем уже загруженные
-            if (
-              Math.abs(index - currentIndex) <= forwardRange &&
-              index >= currentIndex
-            )
-              return;
-            if (index >= currentIndex - backwardRange && index < currentIndex)
-              return;
-            if (index === currentIndex) return;
-
-            const href = item.getAttribute("href");
-            if (href && !cache[href]) {
-              const imagePreloader = new Image();
-              imagePreloader.src = href;
-              cache[href] = imagePreloader;
-              item.classList.add("_preloaded");
-            }
-          });
-        }, 500);
-      }
-
-      if (preloadedCount > 0 && xpopupApi.isDebug()) {
-        if (xpopupApi.isDebug())
-          console.debug(
-            "XPopup Gallery: preloaded",
-            preloadedCount,
-            "images (forward:",
-            forwardRange,
-            "backward:",
-            backwardRange,
-            ")",
-          );
-      }
-    }
-
-    /**
-     * Проверяет, есть ли изображение в кеше предзагрузки.
-     * Если есть — возвращает true и устанавливает src из кеша мгновенно.
-     *
-     * @param {object} winData - данные текущего окна
-     * @param {string} imgSrc - URL изображения
-     * @param {HTMLImageElement} img - элемент изображения
-     * @returns {boolean} - true, если изображение взято из кеша
-     */
-    _tryLoadFromCache(winData, imgSrc, img) {
-      if (
-        winData._galleryPreloadCache &&
-        winData._galleryPreloadCache[imgSrc] &&
-        winData._galleryPreloadCache[imgSrc].complete
-      ) {
-        // Изображение уже в кеше и полностью загружено — используем его
-        img.src = imgSrc;
-        if (xpopupApi.isDebug())
-          console.debug("Xpopup gallery: loaded from cache:", imgSrc);
-        return true;
-      }
-      return false;
-    }
-
     fetchAndBuildContent(successCallback, errorCallback) {
       const st = this.getStorage();
       const winData = st.getBoxNewWindow();
 
       const imgSrc = winData.opts.content;
       const img = document.createElement("img");
+      const gallery = $.xpopup.pluginGet("gallery");
 
-      // Выделили предзагрузку в отдельный метод
-      if (winData.triggerEl) {
-        this._preloadGalleryImages(winData, winData.triggerEl);
+      // Собираем элементы галереи и запускаем предзагрузку соседей
+      if (gallery && typeof gallery.prepare === "function") {
+        gallery.prepare(winData, imgSrc);
       }
 
       winData.$img = $(img);
 
-      let title = winData.opts.headerCaption;
+      let title =
+        gallery && typeof gallery.getTitle === "function"
+          ? gallery.getTitle(winData)
+          : winData.opts.headerCaption;
       if (!title && winData.triggerEl) {
         title = winData.triggerEl.getAttribute("title");
       }
+      if (!title) title = "";
       const displayTitle = title ? "block" : "none";
 
       ///event handlers
@@ -785,6 +640,17 @@
           if (winData.$img) {
             winData.$img.off(".xpopup_loader");
           }
+          if (
+            gallery &&
+            typeof gallery.markLoaded === "function" &&
+            winData._gallery
+          ) {
+            gallery.markLoaded(
+              winData,
+              imgSrc,
+              winData.$img && winData.$img[0],
+            );
+          }
           const $template = $(
             xpopupUtils.renderTemplate(winData.opts.markup, tmplData),
           );
@@ -822,10 +688,6 @@
         }
       };
 
-      // проверяем кеш перед установкой src
-      // Если изображение в кеше — onLoadHandler вызовется сразу (синхронно)
-      const loadedFromCache = this._tryLoadFromCache(winData, imgSrc, img);
-
       winData.$img
         .on("load.xpopup_loader", function () {
           onLoadHandler(winData);
@@ -834,10 +696,7 @@
           onLoadHandler(winData);
         }); //В случае ошибки сработает 'error' event
 
-      // Если изображение не из кеша — запускаем загрузку установкой src
-      if (!loadedFromCache) {
-        winData.$img.attr("src", imgSrc);
-      }
+      winData.$img.attr("src", imgSrc);
     }
   }
   $.xpopup.registerPlugin("content_type.image", new XpopupImageContent());

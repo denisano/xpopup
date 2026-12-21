@@ -459,117 +459,6 @@
       );
 
       // ===================================================================
-      // 6. СВАЙПЫ ДЛЯ ГАЛЕРЕИ ИЗОБРАЖЕНИЙ
-      //    Вертикальный свайп — закрытие
-      //    Горизонтальный свайп — листание
-      //    Блокировка pull-to-refresh браузера
-      // ===================================================================
-      if (winData.opts.type === "image") {
-        let pointerStartX = 0;
-        let pointerStartY = 0;
-        const swipeThreshold = 50; // Минимальное расстояние для свайпа
-        const swipeRatioThreshold = 1.5; // Соотношение сторон: насколько одна ось длиннее другой
-
-        // --- Блокировка pull-to-refresh ---
-        // Используем нативные addEventListener вместо jQuery,
-        // чтобы избежать конфликта с jQuery-обработчиками
-        var blockTouchMove = function (e) {
-          e.preventDefault();
-        };
-
-        el.$box[0].addEventListener("touchmove", blockTouchMove, {
-          passive: false,
-        });
-        el.$bg[0].addEventListener("touchmove", blockTouchMove, {
-          passive: false,
-        });
-
-        // Сохраняем ссылки для очистки при закрытии бокса
-        el._touchMoveHandlers = {
-          box: { element: el.$box[0], handler: blockTouchMove },
-          bg: { element: el.$bg[0], handler: blockTouchMove },
-        };
-
-        // --- Начало касания ---
-        el.$container.on("pointerdown" + $.xpopup.EVENT_NS, function (e) {
-          pointerStartX = e.originalEvent.clientX;
-          pointerStartY = e.originalEvent.clientY;
-        });
-
-        // --- Завершение касания: определяем направление свайпа ---
-        el.$container.on("pointerup" + $.xpopup.EVENT_NS, function (e) {
-          var pointerEndX = e.originalEvent.clientX;
-          var pointerEndY = e.originalEvent.clientY;
-
-          var deltaX = pointerEndX - pointerStartX;
-          var deltaY = pointerEndY - pointerStartY;
-          var absDeltaX = Math.abs(deltaX);
-          var absDeltaY = Math.abs(deltaY);
-
-          // Слишком маленькое движение — не свайп (просто тап)
-          if (absDeltaX < swipeThreshold && absDeltaY < swipeThreshold) {
-            return;
-          }
-
-          // Во время зума/жестов зума свайпы галереи не обрабатываем:
-          // движение по увеличенной картинке — это панорамирование
-          if (
-            win._isImageZoomed(el) ||
-            (el._zoom && el._zoom.blockSwipeUntil > Date.now())
-          ) {
-            return;
-          }
-
-          var curWinData = st.getCurrentWindow();
-          if (!curWinData || curWinData.opts.type !== "image") {
-            return;
-          }
-
-          var curEl = st.getElements();
-
-          // --- Вертикальный свайп: закрытие ---
-          if (absDeltaY > absDeltaX * swipeRatioThreshold) {
-            if (curWinData.opts.closeOnBgClick && absDeltaY > swipeThreshold) {
-              e.preventDefault();
-              e.stopPropagation();
-              win.close();
-              return;
-            }
-          }
-
-          // --- Горизонтальный свайп: навигация ---
-          if (
-            absDeltaX > absDeltaY * swipeRatioThreshold &&
-            absDeltaX > swipeThreshold
-          ) {
-            // Не листаем, если фокус в поле ввода
-            var noFocus =
-              $(":focus").filter("textarea,input,select").length === 0;
-            if (!noFocus) {
-              return;
-            }
-
-            e.preventDefault();
-            e.stopPropagation();
-
-            // Свайп влево → следующее изображение (правая стрелка)
-            if (deltaX < 0 && curEl.$rightArrow) {
-              curEl.$rightArrow.click();
-            }
-            // Свайп вправо → предыдущее изображение (левая стрелка)
-            else if (deltaX > 0 && curEl.$leftArrow) {
-              curEl.$leftArrow.click();
-            }
-          }
-        });
-
-        // --- Блокировка выделения текста при свайпе ---
-        el.$container.on("selectstart" + $.xpopup.EVENT_NS, function (e) {
-          e.preventDefault();
-        });
-      }
-
-      // ===================================================================
       // 7. ZOOM ИЗОБРАЖЕНИЯ
       //    Двойной клик/тап, кнопка-лупа, колесо/pinch, панорамирование
       // ===================================================================
@@ -1473,77 +1362,6 @@
           ++_windowSeq;
       }
 
-      //Проверим, не является ли данный элемент частью галереи?
-      //Если является, то произведём необходимые работы по настройке элементов этой галереи.
-      //
-      //Для того, чтобы popup-окно работало в режиме галереи необходимо, чтобы:
-      // - каждый элемент (триггер окна) имел классы b-xpopup-gallery b-xpopup-gallery_id_{galleryId} b-xpopup-gallery__item b-xopup-gallery__item-{index}
-      // - каждый элемент (триггер окна) имел data-аттрибуты data-xpopup-gallery-id, data-xpopup-gallery-index, data-xpopup-gallery-items-count
-      const $triggerEl = data.triggerEl ? $(data.triggerEl) : null;
-
-      let galleryId = data.opts.galleryId;
-      if ($triggerEl) {
-        //Если galleryId, не передан (в опциях или data-аттрибутах), то попытаемся его определить
-        const rel = $triggerEl.attr("rel");
-        if (rel && rel.indexOf("xbox") !== -1) {
-          //Если триггер имеет аттрибут rel вида rel=xbox[my-gallery], то  из него galleryId=xbox-my-gallery.
-          //Если триггер имеет аттрибут rel='xbox', то galleryId = 'xbox'
-          galleryId = rel
-            .replace("]", "")
-            .replace(/\s|_/g, "-")
-            .replace("[", "-");
-          $("[rel='" + rel + "']:not(.b-xpopup-gallery)")
-            .addClass("b-xpopup-gallery")
-            .data("xpopup-gallery-id", galleryId);
-        } else if ($triggerEl.hasClass("b-xpopup-gallery")) {
-          //Получить из чего-то подобного ' b-xpopup b-xtip b-xpopup-gallery b-xpopup-gallery_id_ggg-aaa eee'
-          //вот это: ggg-aaa
-          galleryId = $triggerEl.data("xpopup-gallery-id");
-          if (!galleryId) {
-            galleryId = "default";
-            $triggerEl.data("xpopup-gallery-id", galleryId);
-          }
-        }
-      }
-
-      if (galleryId) {
-        const $items = $(".b-xpopup-gallery").filter(function () {
-          const galId = $(this).data("xpopup-gallery-id") || "default";
-          if (galId === galleryId) {
-            return true;
-          }
-          return false;
-        });
-        //Если элемент является частью галереи, то произведём настройку свойств каждого элемента этой галереи
-        // const $items = $('.b-xpopup-gallery_id_' + galleryId);
-        const galleryItemsCount = $items.length;
-        //Признаком, что данный элемент уже был настроен как часть галереи, является наличие класса b-xpopup-gallery__item
-        // замена $.each на нативный each (jQuery object)
-        $items.each(function (index) {
-          const $item = $(this);
-          $item
-            .addClass("b-xpopup-gallery_id_" + galleryId)
-            .addClass("b-xpopup-gallery__item b-xpopup-gallery__item-" + index);
-          $item.data({
-            galleryId: galleryId,
-            galleryItemIndex: index,
-            galleryItemsCount: galleryItemsCount,
-          });
-        });
-
-        data.galleryId = galleryId;
-        data.galleryItemsCount = galleryItemsCount;
-        data.galleryItemIndex = $items.index($triggerEl);
-
-        //добавим в id окна данные по галерее
-        data.id += "-g_" + data.galleryId;
-        data.id += "-gi_" + data.galleryItemIndex;
-
-        // пробрасываем опцию galleryLoop в данные окна
-        data.galleryLoop =
-          data.opts.galleryLoop !== undefined ? data.opts.galleryLoop : true;
-      }
-
       return data;
     }
 
@@ -2057,6 +1875,177 @@
     }
 
     /**
+     * Значение опции текущего кадра галереи с учётом слоёв настроек окна.
+     * Приоритет: triggerOptions элемента галереи → overrideOptions → passedOptions.
+     */
+    _getGalleryItemOption(winData, item, key) {
+      const itemOpts = item && item.triggerOptions;
+      if (itemOpts && _hasOwn(itemOpts, key)) return itemOpts[key];
+      if (winData.overrideOptions && _hasOwn(winData.overrideOptions, key)) {
+        return winData.overrideOptions[key];
+      }
+      if (winData.passedOptions && _hasOwn(winData.passedOptions, key)) {
+        return winData.passedOptions[key];
+      }
+      return undefined;
+    }
+
+    /** Обновляет счётчик кадров галереи (скрыт для одиночного изображения). */
+    _updateGalleryCounter(winData, el) {
+      if (!el || !el.$galleryCounter || !el.$galleryCounter.length) return;
+      const gallery = $.xpopup.pluginGet("gallery");
+      const counter =
+        gallery && typeof gallery.getCounter === "function"
+          ? gallery.getCounter(winData)
+          : null;
+      if (counter && counter.count > 1 && counter.index >= 0) {
+        el.$galleryCounter
+          .text(counter.index + 1 + " / " + counter.count)
+          .show();
+      } else {
+        el.$galleryCounter.hide();
+      }
+    }
+
+    /** Перестраивает кнопки действий изображения (zoom, share, download). */
+    _updateImageActions(winData, el) {
+      if (!el || !el.$imageActions || !el.$imageActions.length) return;
+      const win = this;
+      let actionsHtml = "";
+
+      const zoomScale = win._getImageZoomScale(winData);
+      const showZoom =
+        zoomScale > 1 && winData.opts.imageZoomAction !== "none";
+
+      if (showZoom) {
+        const iconTitle = xpopupApi.t("Label__ZoomIn", null, winData);
+        actionsHtml +=
+          '<a href="javascript:void(0);" role="button" aria-pressed="false" class="b-xpopup__image-action b-xpopup__image-action_zoom b-xpopup-option_close_off" title="' +
+          iconTitle +
+          '"></a>';
+      }
+
+      const shareAction = winData.opts.imageShareAction || "auto";
+      let showShare = false;
+
+      if (shareAction === "always") {
+        showShare = true;
+      } else if (shareAction === "auto") {
+        showShare = winData.opts.share === true || winData.opts.share === "true";
+      }
+
+      if (showShare) {
+        const iconTitle = xpopupApi.t("Label__Share", null, winData);
+        actionsHtml +=
+          '<a href="javascript:void(0);" class="b-xpopup__image-action b-xpopup__image-action_share b-xpopup-option_close_off" title="' +
+          iconTitle +
+          '"></a>';
+      }
+
+      const downloadAction = winData.opts.imageDownloadAction || "auto";
+      let showDownload = false;
+      let downloadUrl = winData.opts.downloadUrl;
+
+      if (downloadAction === "always") {
+        showDownload = true;
+        if (!downloadUrl) {
+          downloadUrl = winData.opts.content;
+        }
+      } else if (downloadAction === "auto") {
+        showDownload = !!downloadUrl;
+      }
+
+      if (showDownload && downloadUrl) {
+        const iconTitle = xpopupApi.t("Label__Download", null, winData);
+        actionsHtml +=
+          '<a href="' +
+          xpopupApi.escapeHtml(downloadUrl) +
+          '" target="_blank" download class="b-xpopup__image-action b-xpopup__image-action_download b-xpopup-option_close_off" title="' +
+          iconTitle +
+          '"></a>';
+      }
+
+      el.$imageActions.html(actionsHtml);
+
+      const $shareBtn = el.$imageActions.find(
+        ".b-xpopup__image-action_share",
+      );
+      if ($shareBtn.length && navigator.share) {
+        $shareBtn.on("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          navigator
+            .share({
+              url: winData.opts.content,
+              title: winData.opts.headerCaption || "",
+            })
+            .catch(function () {});
+        });
+      }
+    }
+
+    /** Подсвечивает последнюю стрелку/направление листания. */
+    _applyArrowHighlight(winData, el) {
+      if (!el || !el.$box) return;
+      el.$box
+        .removeClass("b-clicked-arrow_left")
+        .removeClass("b-clicked-arrow_right");
+      if (el.$leftArrow) el.$leftArrow.removeClass("b-xpopup__arrow_active");
+      if (el.$rightArrow) el.$rightArrow.removeClass("b-xpopup__arrow_active");
+
+      const direction = winData && winData.opts && winData.opts.clickedArrow;
+      if (!direction) return;
+      el.$box.addClass("b-clicked-arrow_" + direction);
+      if (direction === "left" && el.$leftArrow) {
+        el.$leftArrow.addClass("b-xpopup__arrow_active");
+      } else if (direction === "right" && el.$rightArrow) {
+        el.$rightArrow.addClass("b-xpopup__arrow_active");
+      }
+    }
+
+    /**
+     * Применяет метаданные текущего кадра галереи к открытому окну без
+     * пересоздания окна: контент/заголовок/действия/счётчик/стрелки.
+     */
+    _applyImageGalleryItem(winData, item) {
+      if (!winData || !winData.opts || !item) return;
+      const el = this.getStorage().getElements();
+      if (!el) return;
+
+      winData.opts.content = item.src || "";
+      winData.opts.downloadUrl = this._getGalleryItemOption(
+        winData,
+        item,
+        "downloadUrl",
+      );
+      winData.opts.share = this._getGalleryItemOption(
+        winData,
+        item,
+        "share",
+      );
+
+      const gallery = $.xpopup.pluginGet("gallery");
+      const title =
+        gallery && typeof gallery.getTitle === "function"
+          ? gallery.getTitle(winData)
+          : item.title || "";
+      winData.opts.headerCaption = title || "";
+
+      if (el.$content) {
+        const $title = el.$content.find(".b-xpopup__image-title");
+        if ($title.length) {
+          $title.text(title).css("display", title ? "block" : "none");
+        }
+      }
+
+      this._updateGalleryCounter(winData, el);
+      this._updateImageActions(winData, el);
+      this._updateArrow("left");
+      this._updateArrow("right");
+      this._applyArrowHighlight(winData, el);
+    }
+
+    /**
      * Set HTML content of popup.
      *
      * Этот метод вызывается каждый раз, когда контент попапа обновляется:
@@ -2123,6 +2112,13 @@
       // ===================================================================
       // Удаление старого контента перед вставкой нового
       // ===================================================================
+      // Сцену галереи нужно отцепить до удаления её DOM из контейнера.
+      {
+        const gallery = $.xpopup.pluginGet("gallery");
+        if (gallery && typeof gallery.detach === "function") {
+          gallery.detach(null, el);
+        }
+      }
       if (el.$content) {
         if (xpopupApi.isDebug())
           console.debug(
@@ -2192,122 +2188,27 @@
       el.$content.appendTo(el.$contentContainer);
 
       // ===================================================================
+      // Галерея изображений
+      // ===================================================================
+      if (winData.opts.type === "image") {
+        const gallery = $.xpopup.pluginGet("gallery");
+        if (gallery && typeof gallery.attach === "function") {
+          gallery.attach(winData, el);
+        }
+      }
+
       // Счётчик галереи
-      // ===================================================================
-      if (el.$galleryCounter) {
-        const galleryItemsCount = winData.galleryItemsCount;
-        const galleryItemIndex = winData.galleryItemIndex;
+      win._updateGalleryCounter(winData, el);
 
-        if (galleryItemsCount > 1 && galleryItemIndex !== undefined) {
-          el.$galleryCounter
-            .text(galleryItemIndex + 1 + " / " + galleryItemsCount)
-            .show();
-        } else {
-          el.$galleryCounter.hide();
-        }
-      }
-
-      // ===================================================================
       // Кнопки действий для изображений (zoom, share, download)
-      // ===================================================================
-      if (el.$imageActions) {
-        let actionsHtml = "";
-
-        const zoomScale = win._getImageZoomScale(winData);
-        const showZoom =
-          zoomScale > 1 && winData.opts.imageZoomAction !== "none";
-
-        if (showZoom) {
-          const iconTitle = xpopupApi.t("Label__ZoomIn", null, winData);
-          actionsHtml +=
-            '<a href="javascript:void(0);" role="button" aria-pressed="false" class="b-xpopup__image-action b-xpopup__image-action_zoom b-xpopup-option_close_off" title="' +
-            iconTitle +
-            '"></a>';
-        }
-
-        const shareAction = winData.opts.imageShareAction || "auto";
-        let showShare = false;
-
-        if (shareAction === "always") {
-          showShare = true;
-        } else if (shareAction === "auto") {
-          showShare =
-            winData.opts.share === true || winData.opts.share === "true";
-        }
-
-        if (showShare) {
-          const iconTitle = xpopupApi.t("Label__Share", null, winData);
-          actionsHtml +=
-            '<a href="javascript:void(0);" class="b-xpopup__image-action b-xpopup__image-action_share b-xpopup-option_close_off" title="' +
-            iconTitle +
-            '"></a>';
-        }
-
-        const downloadAction = winData.opts.imageDownloadAction || "auto";
-        let showDownload = false;
-        let downloadUrl = winData.opts.downloadUrl;
-
-        if (downloadAction === "always") {
-          showDownload = true;
-          if (!downloadUrl) {
-            downloadUrl = winData.opts.content;
-          }
-        } else if (downloadAction === "auto") {
-          showDownload = !!downloadUrl;
-        }
-
-        if (showDownload && downloadUrl) {
-          const iconTitle = xpopupApi.t("Label__Download", null, winData);
-          actionsHtml +=
-            '<a href="' +
-            xpopupApi.escapeHtml(downloadUrl) +
-            '" target="_blank" download class="b-xpopup__image-action b-xpopup__image-action_download b-xpopup-option_close_off" title="' +
-            iconTitle +
-            '"></a>';
-        }
-
-        el.$imageActions.html(actionsHtml);
-
-        const $shareBtn = el.$imageActions.find(
-          ".b-xpopup__image-action_share",
-        );
-        if ($shareBtn.length && navigator.share) {
-          $shareBtn.on("click", function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            navigator
-              .share({
-                url: winData.opts.content,
-                title: winData.opts.headerCaption || "",
-              })
-              .catch(function () {});
-          });
-        }
-      }
+      win._updateImageActions(winData, el);
 
       // ===================================================================
       // Стрелки навигации
       // ===================================================================
       win._updateArrow("left");
       win._updateArrow("right");
-
-      el.$box
-        .removeClass("b-clicked-arrow_left")
-        .removeClass("b-clicked-arrow_right");
-
-      if (el.$leftArrow) el.$leftArrow.removeClass("b-xpopup__arrow_active");
-      if (el.$rightArrow) el.$rightArrow.removeClass("b-xpopup__arrow_active");
-
-      if (winData.opts.clickedArrow) {
-        const newDirection = winData.opts.clickedArrow;
-        el.$box.addClass("b-clicked-arrow_" + newDirection);
-
-        if (newDirection === "left" && el.$leftArrow) {
-          el.$leftArrow.addClass("b-xpopup__arrow_active");
-        } else if (newDirection === "right" && el.$rightArrow) {
-          el.$rightArrow.addClass("b-xpopup__arrow_active");
-        }
-      }
+      win._applyArrowHighlight(winData, el);
 
       // ===================================================================
       // Активация xpopup-действий
@@ -3703,74 +3604,42 @@
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
       const el = st.getElements();
+      if (!winData || !winData.opts) return;
+      const opts = winData.opts;
 
       let $arrow = null;
       let arrowData = null;
       let $arrowTrigger = null;
+      let galleryArrow = null;
 
       //Сформируем стрелку
-      if (winData.opts[type + "ArrowData"]) {
-        arrowData = winData.opts[type + "ArrowData"];
-      } else if (winData.opts[type + "ArrowUrl"]) {
+      if (opts[type + "ArrowData"]) {
+        arrowData = opts[type + "ArrowData"];
+      } else if (opts[type + "ArrowUrl"]) {
         arrowData = arrowData || {};
-        arrowData["content"] = winData.opts[type + "ArrowUrl"];
-      } else if (winData.opts[type + "ArrowTrigger"]) {
-        $arrowTrigger = $(winData.opts[type + "ArrowTrigger"]);
-      }
-      // поддержка карусели (galleryLoop) для галереи
-      else if (type === "left") {
-        const galleryItemsCount = winData.galleryItemsCount;
-        const currentIndex = winData.galleryItemIndex;
-        const isLoop = winData.opts.galleryLoop !== false; // по умолчанию true
-
-        if (galleryItemsCount > 1) {
-          if (currentIndex > 0) {
-            // Есть предыдущий элемент
-            $arrowTrigger = $(
-              ".b-xpopup-gallery_id_" +
-                winData.galleryId +
-                ".b-xpopup-gallery__item-" +
-                (currentIndex - 1),
-            );
-          } else if (isLoop && currentIndex === 0) {
-            // Карусель: с первого на последний
-            $arrowTrigger = $(
-              ".b-xpopup-gallery_id_" +
-                winData.galleryId +
-                ".b-xpopup-gallery__item-" +
-                (galleryItemsCount - 1),
-            );
-          }
-        }
-      } else if (type === "right") {
-        const galleryItemsCount = winData.galleryItemsCount;
-        const currentIndex = winData.galleryItemIndex;
-        const isLoop = winData.opts.galleryLoop !== false; // по умолчанию true
-
-        if (galleryItemsCount > 1) {
-          if (currentIndex < galleryItemsCount - 1) {
-            // Есть следующий элемент
-            $arrowTrigger = $(
-              ".b-xpopup-gallery_id_" +
-                winData.galleryId +
-                ".b-xpopup-gallery__item-" +
-                (currentIndex + 1),
-            );
-          } else if (isLoop && currentIndex === galleryItemsCount - 1) {
-            // Карусель: с последнего на первый
-            $arrowTrigger = $(
-              ".b-xpopup-gallery_id_" +
-                winData.galleryId +
-                ".b-xpopup-gallery__item-0",
-            );
-          }
+        arrowData["content"] = opts[type + "ArrowUrl"];
+      } else if (opts[type + "ArrowTrigger"]) {
+        $arrowTrigger = $(opts[type + "ArrowTrigger"]);
+      } else if (opts.type === "image") {
+        // Навигация внутри галереи изображений (локальная карусель)
+        const gallery = $.xpopup.pluginGet("gallery");
+        if (gallery && typeof gallery.getArrowInfo === "function") {
+          galleryArrow = gallery.getArrowInfo(winData, type);
         }
       }
 
-      if (arrowData || $arrowTrigger) {
-        if (winData.opts[type + "ArrowTitle"]) {
-          arrowData = arrowData || {};
-          arrowData.headerCaption = winData.opts[type + "ArrowTitle"];
+      if (arrowData || $arrowTrigger || galleryArrow) {
+        if (opts[type + "ArrowTitle"]) {
+          if (arrowData || $arrowTrigger) {
+            arrowData = arrowData || {};
+            arrowData.headerCaption = opts[type + "ArrowTitle"];
+          } else if (galleryArrow) {
+            galleryArrow = {
+              direction: galleryArrow.direction,
+              targetIndex: galleryArrow.targetIndex,
+              title: opts[type + "ArrowTitle"],
+            };
+          }
         }
 
         const arrowClasses =
@@ -3792,67 +3661,75 @@
             "</span>" +
             "</span>",
         );
-        const arrowTitle = $arrowTrigger ? $arrowTrigger.attr("title") : null;
+        let arrowTitle = null;
+        if ($arrowTrigger) {
+          arrowTitle = $arrowTrigger.attr("title");
+        } else if (galleryArrow) {
+          arrowTitle = galleryArrow.title;
+        }
         if (arrowTitle) {
           $arrow.find(".b-xpopup__arrow-icon").attr("title", arrowTitle);
         }
 
-        //начало листания (и анимации смены кадров)
-        $arrow.click(function () {
-          arrowData = arrowData || {};
-
-          // ===================================================================
-          // Нужно, чтобы при открытии следующего кадра галереи новый winData наследовал
-          // все пользовательские опции от текущего окна галереи.
-          // Самый чистый способ — сделать это в _updateArrow() один раз, пробросив все значимые опции текущего окна в arrowData.
-          //
-          // Наследование опций от текущего окна галереи
-          // При листании галереи создаётся новый вызов $.xpopup.open(),
-          // который формирует новый winData с нуля. Чтобы пользовательские
-          // настройки (skin, galleryLoop, boxAnimation, closeBtnType и др.)
-          // не терялись, пробрасываем все значимые опции текущего окна.
-          // ===================================================================
-          const inheritOpts = [
-            "skin",
-            "skinMod",
-            "boxAnimation",
-            "boxAnimationOpen",
-            "boxAnimationClose",
-            "resizeAnimation",
-            "bgAnimation",
-            "closeBtnType",
-            "closeOnBgClick",
-            "closeOnEsc",
-            "galleryLoop",
-            "imageShareAction",
-            "imageDownloadAction",
-            "imageZoomScale",
-            "imageZoomTrigger",
-            "imageZoomAction",
-            "modal",
-            "preloader",
-            "bodyScrollable",
-            "responsive",
-          ];
-
-          inheritOpts.forEach(function (key) {
-            if (
-              winData.opts[key] !== undefined &&
-              arrowData[key] === undefined
-            ) {
-              arrowData[key] = winData.opts[key];
+        if (galleryArrow && !arrowData && !$arrowTrigger) {
+          // Листание галереи: переход в локальной сцене без нового окна
+          $arrow.click(function (event) {
+            if (event) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+            const gallery = $.xpopup.pluginGet("gallery");
+            if (gallery && typeof gallery.go === "function") {
+              gallery.go(type);
             }
           });
+        } else {
+          //начало листания (и анимации смены кадров) для явных стрелок
+          $arrow.click(function () {
+            arrowData = arrowData || {};
 
-          arrowData.clickedArrow = type;
+            // ===================================================================
+            // Нужно, чтобы при открытии следующего окна новый winData наследовал
+            // все пользовательские опции от текущего окна.
+            // ===================================================================
+            const inheritOpts = [
+              "skin",
+              "skinMod",
+              "boxAnimation",
+              "boxAnimationOpen",
+              "boxAnimationClose",
+              "resizeAnimation",
+              "bgAnimation",
+              "closeBtnType",
+              "closeOnBgClick",
+              "closeOnEsc",
+              "galleryLoop",
+              "imageShareAction",
+              "imageDownloadAction",
+              "imageZoomScale",
+              "imageZoomTrigger",
+              "imageZoomAction",
+              "modal",
+              "preloader",
+              "bodyScrollable",
+              "responsive",
+            ];
 
-          // Без анимации — просто открываем новое изображение
-          $.xpopup.open(arrowData, $arrowTrigger);
-        });
+            inheritOpts.forEach(function (key) {
+              if (opts[key] !== undefined && arrowData[key] === undefined) {
+                arrowData[key] = opts[key];
+              }
+            });
+
+            arrowData.clickedArrow = type;
+
+            $.xpopup.open(arrowData, $arrowTrigger);
+          });
+        }
 
         // подсветка активной стрелки (последнее направление листания)
         // Если это направление совпадает с последним кликом — делаем стрелку ярче
-        const lastClickedArrow = winData.opts.clickedArrow;
+        const lastClickedArrow = opts.clickedArrow;
         if (lastClickedArrow === type) {
           $arrow.addClass("b-xpopup__arrow_active");
         }
@@ -3863,9 +3740,9 @@
       if (el[$type + "Arrow"]) {
         el[$type + "Arrow"].remove();
       }
+      el[$type + "Arrow"] = $arrow;
 
       if ($arrow) {
-        el[$type + "Arrow"] = $arrow;
         // ВАЖНО: для типа image стрелки вставляются в $box,
         // чтобы не анимироваться вместе с контентом при смене кадров.
         // Для остальных типов — как раньше, в $container.
