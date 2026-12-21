@@ -1210,6 +1210,8 @@
         if (!img) return;
         // Не мешаем активному touch-жесту
         if (zoom.pointers.size > 0 || zoom.pinch) return;
+        // Горизонтальный жест трекпада — листание галереи, а не зум.
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
 
         e.preventDefault();
         zoom.img = img;

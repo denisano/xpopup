@@ -476,10 +476,32 @@
         this._fillErrorSlide(slide, winData, item);
         return { slide: slide, img: null, status: status };
       }
-      const img = document.createElement("img");
-      img.className = "b-xpopup-image__img";
+      // Переиспользуем уже загруженный элемент из кэша (предзагрузка или
+      // ранее показанный кадр), чтобы не создавать новый <img> и не
+      // запускать повторную загрузку/декодирование при листании.
+      const meta = winData && winData._gallery;
+      const entry =
+        meta && meta.cache && item && item.src ? meta.cache[item.src] : null;
+      let img = entry && entry.status === "loaded" ? entry.img : null;
+      if (
+        img &&
+        img.nodeName === "IMG" &&
+        (img.isConnected || document.body.contains(img))
+      ) {
+        // Элемент прямо сейчас на сцене (например, дубликат src) — не забираем.
+        img = null;
+      }
+      if (img && img.nodeName === "IMG") {
+        if (img.parentNode) img.parentNode.removeChild(img);
+        img.className = "b-xpopup-image__img";
+        img.classList.remove("b-xpopup-image__img_dragging");
+        img.style.transform = "";
+      } else {
+        img = document.createElement("img");
+        img.className = "b-xpopup-image__img";
+      }
       img.setAttribute("draggable", "false");
-      if (item.src) img.src = item.src;
+      if (item.src && img.getAttribute("src") !== item.src) img.src = item.src;
       if (item.title) img.alt = item.title;
       slide.appendChild(img);
       return { slide: slide, img: img, status: "loaded" };
@@ -519,16 +541,91 @@
 
     _clearAnimations(state) {
       const transition = state.transition;
-      if (transition && transition.animations) {
-        transition.animations.forEach(function (anim) {
+      if (transition) {
+        if (typeof transition.cancelWait === "function") {
+          transition.cancelWait();
+        }
+        if (transition.animations) {
+          transition.animations.forEach(function (anim) {
+            try {
+              if (anim && typeof anim.cancel === "function") anim.cancel();
+            } catch (e) {
+              /* игнорируем */
+            }
+          });
+        }
+      }
+      state.transition = null;
+    }
+
+    /**
+     * Ждёт завершения набора WAAPI-анимаций.
+     * В дополнение к animation.finished слушает событие finish и ставит
+     * таймер-страховку: в некоторых браузерах Promise завершения может
+     * прийти с задержкой, из-за чего слайд «зависает» после отпускания.
+     */
+    _waitForAnimations(animations, duration) {
+      let resolveWait;
+      let settled = false;
+      let remaining = animations.length;
+      let timer = null;
+      const cleanups = [];
+      const promise = new Promise(function (resolve) {
+        resolveWait = resolve;
+      });
+
+      const finish = function () {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        cleanups.forEach(function (cleanup) {
           try {
-            if (anim && typeof anim.cancel === "function") anim.cancel();
+            cleanup();
           } catch (e) {
             /* игнорируем */
           }
         });
+        cleanups.length = 0;
+        resolveWait();
+      };
+
+      const doneOne = function () {
+        remaining--;
+        if (remaining <= 0) finish();
+      };
+
+      animations.forEach(function (anim) {
+        let done = false;
+        const markDone = function () {
+          if (done) return;
+          done = true;
+          doneOne();
+        };
+        let subscribed = false;
+        if (anim && typeof anim.addEventListener === "function") {
+          subscribed = true;
+          anim.addEventListener("finish", markDone);
+          cleanups.push(function () {
+            anim.removeEventListener("finish", markDone);
+          });
+        }
+        const finished = anim && anim.finished;
+        if (finished && typeof finished.then === "function") {
+          subscribed = true;
+          finished.then(markDone, markDone);
+        }
+        if (!subscribed) markDone();
+      });
+
+      if (!settled) {
+        // Небольшой запас сверх длительности: в норме анимация завершится
+        // раньше и снимет таймер; при сбое WAAPI кадр всё равно сменится.
+        timer = setTimeout(finish, duration + 100);
       }
-      state.transition = null;
+      return { promise: promise, cancel: finish };
     }
 
     _animateSlide(slide, fromX, toX, duration) {
@@ -647,37 +744,28 @@
       const animations = [currentAnim, neighborAnim].filter(Boolean);
       if (!animations.length) return Promise.resolve(finishForward());
 
-      const promise = new Promise(function (resolve) {
-        let remaining = animations.length;
-        const done = function () {
-          remaining--;
-          if (remaining <= 0) resolve();
-        };
-        animations.forEach(function (anim) {
-          if (anim.finished && typeof anim.finished.then === "function") {
-            anim.finished.then(done, done);
-          } else {
-            done();
-          }
-        });
-      });
-      state.transition = {
+      const wait = this._waitForAnimations(animations, duration);
+      const transition = {
         animations: animations,
-        promise: promise.then(function () {
+        cancelWait: wait.cancel,
+        promise: null,
+      };
+      transition.promise = wait.promise.then(
+        function () {
           if (!state.el || state.el._galleryScene !== state) return false;
-          if (!state.transition) return false;
+          if (state.transition !== transition) return false;
           // Снимаем fill-анимации, чтобы finished-эффект не перекрывал
           // последующие inline-transform слайдов.
           this._clearAnimations(state);
-          state.transition = null;
           state.slide.style.transform = "";
           neighbor.slide.style.transform = "";
           this._commitSlide(state, targetIndex);
           return true;
-        }.bind(this)),
-      };
+        }.bind(this),
+      );
+      state.transition = transition;
       // Возвращаем именно promise завершения с коммитом.
-      return state.transition.promise;
+      return transition.promise;
     }
 
     /** Плавный (или мгновенный) возврат текущего слайда на место. */
@@ -714,28 +802,21 @@
         finishReturn();
         return Promise.resolve();
       }
-      const promise = new Promise(function (resolve) {
-        let remaining = animations.length;
-        const done = function () {
-          remaining--;
-          if (remaining <= 0) resolve();
-        };
-        animations.forEach(function (anim) {
-          if (anim.finished && typeof anim.finished.then === "function") {
-            anim.finished.then(done, done);
-          } else {
-            done();
-          }
-        });
-      });
-      state.transition = {
+      const wait = this._waitForAnimations(animations, 220);
+      const transition = {
         animations: animations,
-        promise: promise.then(function () {
+        cancelWait: wait.cancel,
+        promise: null,
+      };
+      transition.promise = wait.promise.then(
+        function () {
+          if (state.transition !== transition) return;
           this._clearAnimations(state);
           finishReturn();
-        }.bind(this)),
-      };
-      return state.transition.promise;
+        }.bind(this),
+      );
+      state.transition = transition;
+      return transition.promise;
     }
 
     // -----------------------------------------------------------------
@@ -774,6 +855,25 @@
         }
         if (state.transition) {
           state.transition.promise.then(step, step);
+          return;
+        }
+        if (state.wheel) {
+          // Навигация во время жеста колесом/трекпадом: сначала плавно
+          // возвращаем текущий слайд, затем переходим к соседнему кадру.
+          const wheel = state.wheel;
+          this._clearWheelFinishTimer(state);
+          state.wheel = null;
+          if (wheel.moved && wheel.direction) {
+            this._runReturn(state, wheel.direction, wheel.offset || 0);
+          } else {
+            this._removeNeighborSlide(state);
+            state.slide.style.transform = "";
+          }
+          if (state.transition) {
+            state.transition.promise.then(step, step);
+          } else {
+            step();
+          }
           return;
         }
         if (state.drag) {
@@ -853,8 +953,8 @@
       return sign * limit * (1 - 1 / (abs / (width * 0.5) + 1));
     }
 
-    _updateDrag(state, dx, dy) {
-      const drag = state.drag;
+    _updateDrag(state, dx, dy, gesture) {
+      const drag = gesture || state.drag;
       if (!drag) return;
       drag.dx = dx;
       drag.dy = dy;
@@ -901,6 +1001,147 @@
       }
     }
 
+    // -----------------------------------------------------------------
+    // ГОРИЗОНТАЛЬНОЕ КОЛЕСО / СВАЙП ДВУМЯ ПАЛЬЦАМИ НА ТРЕКПАДЕ
+    // -----------------------------------------------------------------
+
+    _clearWheelFinishTimer(state) {
+      if (state._wheelFinishTimer) {
+        clearTimeout(state._wheelFinishTimer);
+        state._wheelFinishTimer = null;
+      }
+    }
+
+    _clearWheelUnlockTimer(state) {
+      if (state._wheelUnlockTimer) {
+        clearTimeout(state._wheelUnlockTimer);
+        state._wheelUnlockTimer = null;
+      }
+    }
+
+    /**
+     * Гасит инерцию трекпада: после совершённого свайпа события того же
+     * направления игнорируются, пока поток wheel-событий не затихнет.
+     */
+    _unlockWheelLater(state) {
+      this._clearWheelUnlockTimer(state);
+      state._wheelUnlockTimer = setTimeout(function () {
+        state._wheelUnlockTimer = null;
+        state.wheelLocked = false;
+        state.wheelLockedSign = 0;
+      }, 160);
+    }
+
+    _finishWheel(state, wheel) {
+      if (state.wheel !== wheel) return;
+      state.wheel = null;
+      if (!state.el || state.el._galleryScene !== state) return;
+      if (state.transition || state.drag) return;
+      if (wheel.moved && wheel.direction) {
+        this._runReturn(state, wheel.direction, wheel.offset || 0);
+        return;
+      }
+      this._removeNeighborSlide(state);
+      state.slide.style.transform = "";
+    }
+
+    /**
+     * Горизонтальный wheel-жест (два пальца на трекпаде или горизонтальное
+     * колесо): слайд следует за жестом, при пересечении порога запускается
+     * обычный плавный переход. Инерция после отпускания пальцев не листает
+     * галерею повторно и не откладывает завершение перехода.
+     */
+    _onWheel(state, e) {
+      if (!state.el || state.el._galleryScene !== state) return;
+      const winData = state.winData;
+      if (!winData || xpopupApi.getStorage().getCurrentWindow() !== winData)
+        return;
+      if (!_isOnlyImageSource(winData)) return;
+      const meta = winData._gallery;
+      if (!meta || !meta.active) return;
+
+      const rawX = typeof e.deltaX === "number" ? e.deltaX : 0;
+      const rawY = typeof e.deltaY === "number" ? e.deltaY : 0;
+      if (Math.abs(rawX) <= Math.abs(rawY) || Math.abs(rawX) < 0.5) return;
+
+      // Не даём браузеру прокрутить страницу или запустить свайп истории.
+      if (e.cancelable) e.preventDefault();
+
+      // При активном зуме/пинче колесо относится к манипуляции с картинкой.
+      const zoom = state.el._zoom;
+      if (
+        zoom &&
+        (zoom.pinch ||
+          zoom.scale > 1.001 ||
+          (zoom.pointers && zoom.pointers.size > 1))
+      ) {
+        return;
+      }
+
+      const unit =
+        e.deltaMode === 1
+          ? 16
+          : e.deltaMode === 2
+            ? window.innerWidth || 1
+            : 1;
+      const deltaX = rawX * unit;
+      const sign = deltaX > 0 ? 1 : -1;
+
+      if (state.wheelLocked) {
+        this._unlockWheelLater(state);
+        if (sign === state.wheelLockedSign) return;
+        // Свайп в обратную сторону — это уже новый жест.
+        this._clearWheelUnlockTimer(state);
+        state.wheelLocked = false;
+        state.wheelLockedSign = 0;
+      }
+
+      if (state.transition || state.drag || state.processing) return;
+
+      let wheel = state.wheel;
+      if (!wheel) {
+        wheel = state.wheel = {
+          dx: 0,
+          dy: 0,
+          mode: "horizontal",
+          direction: null,
+          targetIndex: -1,
+          offset: 0,
+          canCommit: false,
+          moved: false,
+          width: this._sceneWidth(state),
+          requested: {},
+        };
+      }
+      wheel.dx -= deltaX;
+      wheel.moved = Math.abs(wheel.dx) > 0.5;
+      this._updateDrag(state, wheel.dx, 0, wheel);
+
+      this._clearWheelFinishTimer(state);
+      if (wheel.canCommit && wheel.targetIndex !== -1) {
+        const width = wheel.width || this._sceneWidth(state);
+        const threshold = Math.max(48, Math.min(width * 0.2, 120));
+        if (Math.abs(wheel.dx) >= threshold) {
+          const targetIndex = wheel.targetIndex;
+          const direction = wheel.direction;
+          const offset = wheel.offset;
+          state.wheel = null;
+          state.wheelLocked = true;
+          state.wheelLockedSign = sign;
+          this._unlockWheelLater(state);
+          this._runTransition(state, targetIndex, direction, offset, true);
+          return;
+        }
+      }
+      state._wheelFinishTimer = setTimeout(
+        function () {
+          state._wheelFinishTimer = null;
+          this._finishWheel(state, wheel);
+        }.bind(this),
+        120,
+      );
+    }
+
     _removeDragWindowListeners(state) {
       if (!state._dragMoveHandler) return;
       window.removeEventListener("pointermove", state._dragMoveHandler, true);
@@ -926,6 +1167,19 @@
         state.transition ||
         state.processing
       ) {
+        return;
+      }
+      if (state.wheel) {
+        // Незавершённый wheel-жест гасим перед началом drag.
+        const wheel = state.wheel;
+        this._clearWheelFinishTimer(state);
+        state.wheel = null;
+        if (wheel.moved && wheel.direction) {
+          this._runReturn(state, wheel.direction, wheel.offset || 0);
+        } else {
+          this._removeNeighborSlide(state);
+          state.slide.style.transform = "";
+        }
         return;
       }
       if (state.drag) {
@@ -1194,6 +1448,11 @@
         img: img,
         neighbor: null,
         drag: null,
+        wheel: null,
+        wheelLocked: false,
+        wheelLockedSign: 0,
+        _wheelFinishTimer: null,
+        _wheelUnlockTimer: null,
         transition: null,
         queue: [],
         processing: false,
@@ -1206,6 +1465,9 @@
       }.bind(this);
       state._clickCaptureHandler = function (e) {
         this._onClickCapture(state, e);
+      }.bind(this);
+      state._wheelHandler = function (e) {
+        this._onWheel(state, e);
       }.bind(this);
       state._selectStartHandler = function (e) {
         e.preventDefault();
@@ -1225,6 +1487,9 @@
         state._clickCaptureHandler,
         true,
       );
+      state.boxEl.addEventListener("wheel", state._wheelHandler, {
+        passive: false,
+      });
       state.boxEl.addEventListener(
         "selectstart",
         state._selectStartHandler,
@@ -1245,9 +1510,21 @@
       const meta = winData && winData._gallery;
       if (meta && meta.cache) {
         const item = meta.items[meta.index];
-        if (item && item.src && !meta.cache[item.src]) {
-          if (img && img.complete && img.naturalWidth > 0) {
-            this.markLoaded(winData, item.src, img);
+        if (item && item.src) {
+          const cached = meta.cache[item.src];
+          if (!cached) {
+            if (img && img.complete && img.naturalWidth > 0) {
+              this.markLoaded(winData, item.src, img);
+            }
+          } else if (
+            cached.status === "loaded" &&
+            img &&
+            img.complete &&
+            img.naturalWidth > 0
+          ) {
+            // Контент мог быть перерисован после markLoaded — храним
+            // актуальный DOM-элемент для повторного использования.
+            cached.img = img;
           }
         }
         // Стартовый битый кадр показываем так же, как при листании.
@@ -1271,9 +1548,14 @@
       state.queue.length = 0;
       state.processing = false;
       this._removeDragWindowListeners(state);
+      this._clearWheelFinishTimer(state);
+      this._clearWheelUnlockTimer(state);
       this._clearAnimations(state);
       this._removeNeighborSlide(state);
       state.drag = null;
+      state.wheel = null;
+      state.wheelLocked = false;
+      state.wheelLockedSign = 0;
       state.suppressClickUntil = 0;
 
       if (state.boxEl) {
@@ -1287,6 +1569,7 @@
           state._clickCaptureHandler,
           true,
         );
+        state.boxEl.removeEventListener("wheel", state._wheelHandler);
         state.boxEl.removeEventListener(
           "selectstart",
           state._selectStartHandler,

@@ -257,6 +257,15 @@ function pointerEvent(window, type, { x, y, pointerId = 1, pointerType = "touch"
   return event;
 }
 
+function wheelEvent(window, deltaX, deltaY = 0) {
+  return new window.WheelEvent("wheel", {
+    deltaX,
+    deltaY,
+    bubbles: true,
+    cancelable: true,
+  });
+}
+
 test("gallery preload cache and timer are cleared on close", async () => {
   const { window, $ } = createEnv({
     body: galleryMarkup(10),
@@ -350,6 +359,30 @@ test("image gallery navigates smoothly in a single window with arrows, keyboard 
   assert.equal(st.getBox().windows.length, 1);
 });
 
+test("gallery transition still commits when WAAPI finish notification stalls", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  stubAnimations(window, { finish: () => new Promise(() => {}) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+  const gallery = $.xpopup.pluginGet("gallery");
+  const state = $.xpopup.getStorage().getElements()._galleryScene;
+
+  gallery.go("right");
+
+  assert.ok(state.transition, "transition should be in progress");
+  assert.equal(winData._gallery.index, 0);
+  assert.equal($(".b-xpopup-image__slide").length, 2);
+
+  // Страховочный таймер завершает переход чуть позже длительности (260ms).
+  await wait(380);
+
+  assert.equal(state.transition, null);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.equal($(".b-xpopup-image__slide").length, 1);
+  assert.equal(state.slide.style.transform, "");
+});
+
 test("galleryLoop:false hides arrows at edges and keeps the current image", async () => {
   const { window, $ } = createEnv({ body: galleryMarkup(3) });
   const { winData } = openGallery($, window, { galleryLoop: false });
@@ -378,6 +411,114 @@ test("galleryLoop:false hides arrows at edges and keeps the current image", asyn
   await wait(20);
   assert.equal(winData._gallery.index, 1);
   assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+});
+
+test("gallery follows horizontal trackpad wheel and ignores inertia after commit", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  stubAnimations(window);
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const width = window.innerWidth;
+
+  const first = wheelEvent(window, 50);
+  img.dispatchEvent(first);
+  assert.equal(first.defaultPrevented, true, "horizontal wheel should be handled");
+  assert.ok(state.wheel, "wheel gesture should be tracked");
+  assert.equal(state.slide.style.transform, "translate3d(-50px, 0px, 0px)");
+  assert.equal(
+    state.neighbor.slide.style.transform,
+    `translate3d(${width - 50}px, 0px, 0px)`,
+  );
+
+  // Порог (120px при ширине 1024) пересечён — переход стартует сразу,
+  // не дожидаясь окончания инерции трекпада.
+  const second = wheelEvent(window, 90);
+  img.dispatchEvent(second);
+  assert.equal(second.defaultPrevented, true);
+  assert.equal(state.wheel, null);
+  assert.equal(state.wheelLocked, true);
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
+
+  const currentImg = () =>
+    window.document.querySelector(".b-xpopup-image__img");
+
+  // Инерционные события того же направления не листают дальше.
+  const inertia = wheelEvent(window, 80);
+  currentImg().dispatchEvent(inertia);
+  assert.equal(inertia.defaultPrevented, true);
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal(state.wheel, null);
+
+  // Свайп в обратную сторону во время инерции — новый жест.
+  currentImg().dispatchEvent(wheelEvent(window, -130));
+  await wait(20);
+  assert.equal(winData._gallery.index, 0);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 1");
+
+  // После паузы (хвост инерции закончился) новый свайп снова работает.
+  await wait(200);
+  currentImg().dispatchEvent(wheelEvent(window, 130));
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+});
+
+test("gallery horizontal wheel below threshold returns and vertical wheel is ignored", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  stubAnimations(window);
+  const { winData } = openGallery($, window, { imageZoomScale: false });
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+
+  const partial = wheelEvent(window, 30);
+  img.dispatchEvent(partial);
+  assert.equal(partial.defaultPrevented, true);
+  assert.equal(state.slide.style.transform, "translate3d(-30px, 0px, 0px)");
+  await wait(180);
+  assert.equal(winData._gallery.index, 0);
+  assert.equal(state.wheel, null);
+  assert.equal(state.slide.style.transform, "");
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
+
+  // Вертикальная прокрутка не листает и не перехватывается галереей.
+  const vertical = wheelEvent(window, 0, 100);
+  img.dispatchEvent(vertical);
+  assert.equal(vertical.defaultPrevented, false);
+  assert.equal(state.wheel, null);
+  assert.equal(winData._gallery.index, 0);
+});
+
+test("gallery navigation during wheel gesture returns and then navigates", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  stubAnimations(window);
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const gallery = $.xpopup.pluginGet("gallery");
+
+  img.dispatchEvent(wheelEvent(window, 40));
+  assert.ok(state.wheel);
+  gallery.go("right");
+  assert.equal(state.wheel, null);
+  assert.equal(winData._gallery.index, 0);
+
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal(state.slide.style.transform, "");
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
 });
 
 test("image gallery drag follows pointer, commits past threshold and suppresses click", async () => {
