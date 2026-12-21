@@ -3948,7 +3948,9 @@
         eligible: true,
         container: container,
         height: rect.height,
-        top: _getContainerTop(container),
+        // Визуальная верхняя граница: CSS top отсчитывается от padding бокса,
+        // а он может измениться (например, вместе со скином при переходе).
+        rectTop: rect.top,
         closeBtn: closeBtn,
       };
     }
@@ -4335,22 +4337,28 @@
       // сразу, чтобы контент не перестраивался в промежуточной ширине.
       // ===================================================================
       let resizeTo = null;
+      let resizeFromTop = null;
       if (canAnimateFrom) {
         const containerEl = el.$container[0];
         const toRect = containerEl.getBoundingClientRect();
         const toTop = _getContainerTop(containerEl);
-        if (
-          toRect &&
-          toRect.width > 0 &&
-          toRect.height > 0 &&
-          (Math.abs(toRect.height - fromFrame.height) >=
-            RESIZE_ANIMATION_MIN_DELTA ||
-            Math.abs(toTop - fromFrame.top) >= RESIZE_ANIMATION_MIN_DELTA)
-        ) {
-          resizeTo = {
-            height: toRect.height,
-            top: toTop,
-          };
+        if (toRect && toRect.width > 0 && toRect.height > 0) {
+          // Переводим прежнюю визуальную верхнюю границу в CSS top
+          // относительно актуального padding бокса, чтобы окно не прыгало
+          // в начале, если padding изменился вместе со скином/опциями.
+          const offsetTop = toRect.top - toTop;
+          resizeFromTop = fromFrame.rectTop - offsetTop;
+          if (
+            Math.abs(toRect.height - fromFrame.height) >=
+              RESIZE_ANIMATION_MIN_DELTA ||
+            Math.abs(toRect.top - fromFrame.rectTop) >=
+              RESIZE_ANIMATION_MIN_DELTA
+          ) {
+            resizeTo = {
+              height: toRect.height,
+              top: toTop,
+            };
+          }
         }
       }
 
@@ -4480,7 +4488,12 @@
       }
 
       if (resizeTo) {
-        win._startResizeAnimation(el, fromFrame, resizeTo, closeBtnMove);
+        win._startResizeAnimation(
+          el,
+          { height: fromFrame.height, top: resizeFromTop },
+          resizeTo,
+          closeBtnMove,
+        );
       }
     }
 
