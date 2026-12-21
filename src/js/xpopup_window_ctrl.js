@@ -2937,6 +2937,15 @@
 
         const el = st.getElements();
 
+        // Запоминаем визуальный размер окна до disposeContent(): он убирает
+        // контент текущего окна, и без этого следующий рендер родителя
+        // замерил бы «схлопнувшийся» контейнер (одна шапка).
+        const nextWinData = st.getBoxWindow(nextWinId);
+        if (nextWinData) {
+          this._captureResizeFrame(nextWinData);
+          el._resizeFramePrepared = true;
+        }
+
         // Освобождаем ресурсы окна (запрос, изображение) и возвращаем
         // detach-элементы контента на исходное место в документе
         $.xpopup.emit($.xpopup.EVENT_WINDOW_DISPOSE_BEFORE);
@@ -3899,6 +3908,13 @@
       const el = st.getElements();
       const box = st.getBox();
       const container = el && el.$container && el.$container[0];
+
+      if (el._resizeFramePrepared) {
+        // Кадр уже снят до очистки контента (closeWindow), не перезамеряем
+        // опустевший контейнер — иначе анимация стартует с высоты шапки.
+        el._resizeFramePrepared = false;
+        return;
+      }
 
       el._resizeFrom = { eligible: false };
 

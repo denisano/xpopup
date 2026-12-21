@@ -472,6 +472,74 @@ test("chained inline windows replace previous content instead of appending", () 
   $.xpopup.close();
 });
 
+test("close('win') animates back from the real window size, not the empty shell", () => {
+  const { window, $ } = createEnv();
+  const calls = stubAnimations(window, {
+    finish: () => new Promise(() => {}),
+  });
+
+  const originalRect = window.Element.prototype.getBoundingClientRect;
+  window.Element.prototype.getBoundingClientRect = function () {
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__content-container")
+    ) {
+      const content = this.querySelector(".b-xpopup__content");
+      const isChild = !!(
+        content && content.querySelector(".child-content")
+      );
+      const isParent = !!(
+        content && content.querySelector(".parent-content")
+      );
+      const height = isChild ? 150 : isParent ? 120 : 40;
+      const top = isChild ? 309 : isParent ? 324 : 364;
+      return {
+        width: 400,
+        height,
+        top,
+        left: 0,
+        right: 400,
+        bottom: top + height,
+      };
+    }
+    return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+  };
+
+  try {
+    $.xpopup.open({
+      type: "inline",
+      headerCaption: "Parent",
+      html: '<div class="parent-content">Parent</div>',
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+
+    $.xpopup.open({
+      type: "inline",
+      headerCaption: "Child",
+      backBtn: true,
+      html: '<div class="child-content">Child</div>',
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    });
+
+    $.xpopup.close("win");
+
+    const containerAnimations = calls.filter((c) =>
+      c.target.classList.contains("b-xpopup__content-container"),
+    );
+    assert.equal(containerAnimations.length, 1);
+    assert.equal(containerAnimations[0].keyframes[0].height, "150px");
+    assert.equal(containerAnimations[0].keyframes[1].height, "120px");
+  } finally {
+    window.Element.prototype.getBoundingClientRect = originalRect;
+    if ($.xpopup.isOpen()) {
+      $.xpopup.close();
+    }
+  }
+});
+
 test("back() restores parent window opened with html option", () => {
   const { window, $ } = createEnv();
   const content = () =>
