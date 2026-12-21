@@ -3933,28 +3933,20 @@
         const btnRect = btnEl.getBoundingClientRect();
         const boxRect = el.$box[0].getBoundingClientRect();
         if (btnRect && boxRect && btnRect.width > 0 && btnRect.height > 0) {
-          closeBtn = {
-            left: btnRect.left - boxRect.left,
-            top: btnRect.top - boxRect.top,
-          };
-        } else if (
-          el._closeBtnPos &&
-          el._closeBtnPos.el === btnEl
-        ) {
+          // Ширина окна меняется мгновенно, поэтому кнопку двигаем только
+          // по вертикали — вместе с анимацией высоты/позиции окна.
+          closeBtn = { top: btnRect.top - boxRect.top };
+        } else if (el._closeBtnPos && el._closeBtnPos.el === btnEl) {
           // Во время загрузки контента кнопка скрыта статусом loading
           // (.b-xpopup_status_loading .b-xpopup__close), поэтому её rect
           // нулевой. Берём последнюю рассчитанную позицию относительно бокса.
-          closeBtn = {
-            left: el._closeBtnPos.left,
-            top: el._closeBtnPos.top,
-          };
+          closeBtn = { top: el._closeBtnPos.top };
         }
       }
 
       el._resizeFrom = {
         eligible: true,
         container: container,
-        width: rect.width,
         height: rect.height,
         top: _getContainerTop(container),
         closeBtn: closeBtn,
@@ -3985,28 +3977,24 @@
         easing: RESIZE_ANIMATION_EASING,
       };
 
+      // Анимируем только высоту и вертикальную позицию: ширина меняется
+      // мгновенно, чтобы текст и кнопки нового контента сразу раскладывались
+      // в итоговой ширине и не перестраивались/не «прыгали» по ходу движения.
       let animation;
       try {
         animation = container.animate(
           [
             {
-              width: from.width + "px",
               height: from.height + "px",
               top: from.top + "px",
-              // В sizeMode 'auto' итоговый max-width равен ширине контента.
-              // Если окно уменьшается, он сразу обрезал бы старую ширину,
-              // поэтому на время анимации ведём и ограничения размера.
-              minWidth: from.width + "px",
-              maxWidth: from.width + "px",
+              // Итоговые min/max-height могли бы сразу обрезать старую
+              // высоту (или растянуть её), поэтому ведём их вместе с height.
               minHeight: from.height + "px",
               maxHeight: from.height + "px",
             },
             {
-              width: to.width + "px",
               height: to.height + "px",
               top: to.top + "px",
-              minWidth: to.width + "px",
-              maxWidth: to.width + "px",
               minHeight: to.height + "px",
               maxHeight: to.height + "px",
             },
@@ -4029,9 +4017,7 @@
           "_resizeBtnAnim",
           closeBtnMove.el,
           [
-            {
-              translate: closeBtnMove.dx + "px " + closeBtnMove.dy + "px",
-            },
+            { translate: "0px " + closeBtnMove.dy + "px" },
             { translate: "0px 0px" },
           ],
           timing,
@@ -4345,6 +4331,8 @@
       // ===================================================================
       // ПОДГОТОВКА АНИМАЦИИ ИЗМЕНЕНИЯ РАЗМЕРОВ
       // Фиксируем итоговый rect и решаем, есть ли заметная разница.
+      // Анимируем только вертикаль (высоту и top): ширина применяется
+      // сразу, чтобы контент не перестраивался в промежуточной ширине.
       // ===================================================================
       let resizeTo = null;
       if (canAnimateFrom) {
@@ -4355,14 +4343,11 @@
           toRect &&
           toRect.width > 0 &&
           toRect.height > 0 &&
-          (Math.abs(toRect.width - fromFrame.width) >=
+          (Math.abs(toRect.height - fromFrame.height) >=
             RESIZE_ANIMATION_MIN_DELTA ||
-            Math.abs(toRect.height - fromFrame.height) >=
-              RESIZE_ANIMATION_MIN_DELTA ||
             Math.abs(toTop - fromFrame.top) >= RESIZE_ANIMATION_MIN_DELTA)
         ) {
           resizeTo = {
-            width: toRect.width,
             height: toRect.height,
             top: toTop,
           };
@@ -4458,12 +4443,10 @@
           posX + "px",
         );
 
-        // Аналитическая позиция кнопки относительно бокса (top/left из
-        // CSS-переменных с учётом transform). Нужна и во время загрузки,
-        // когда кнопка скрыта и её getBoundingClientRect() нулевой.
-        const xOffset = needTransformX ? -btnHalfSize : 0;
+        // Аналитическая вертикальная позиция кнопки относительно бокса
+        // (top из CSS-переменной с учётом transform). Нужна и во время
+        // загрузки, когда кнопка скрыта и её getBoundingClientRect() нулевой.
         const yOffset = needTransformY ? -btnHalfSize : 0;
-        let newBtnLeft = posX + xOffset;
         let newBtnTop = posY + yOffset;
 
         const newBtnRect = el.$closeBtn[0].getBoundingClientRect();
@@ -4474,7 +4457,6 @@
           newBtnRect.width > 0 &&
           newBtnRect.height > 0
         ) {
-          newBtnLeft = newBtnRect.left - newBoxRect.left;
           newBtnTop = newBtnRect.top - newBoxRect.top;
         }
 
@@ -4482,18 +4464,17 @@
         // снова окажется скрыта статусом loading во время обновления.
         el._closeBtnPos = {
           el: el.$closeBtn[0],
-          left: newBtnLeft,
           top: newBtnTop,
         };
 
-        // Сдвиг новой кнопки относительно её прежней позиции. Анимируется
-        // тем же timing-ом, что и контейнер, поэтому кнопка «едет» вместе
-        // с ним, даже если при перестройке шапки элемент пересоздан.
+        // Вертикальный сдвиг новой кнопки относительно её прежней позиции.
+        // Ширина меняется мгновенно, поэтому по горизонтали кнопка уже на
+        // финальном месте; по вертикали едет вместе с контейнером тем же
+        // timing-ом, даже если при перестройке шапки элемент пересоздан.
         if (resizeTo && fromFrame.closeBtn) {
-          const dx = fromFrame.closeBtn.left - newBtnLeft;
           const dy = fromFrame.closeBtn.top - newBtnTop;
-          if (Math.abs(dx) >= 0.5 || Math.abs(dy) >= 0.5) {
-            closeBtnMove = { el: el.$closeBtn[0], dx, dy };
+          if (Math.abs(dy) >= 0.5) {
+            closeBtnMove = { el: el.$closeBtn[0], dy };
           }
         }
       }

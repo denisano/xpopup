@@ -809,20 +809,14 @@ test("resizeAnimation animates update() size changes by default", () => {
     assert.equal(animation.timing.easing, "cubic-bezier(0.2, 0, 0, 1)");
     assert.deepEqual(JSON.parse(JSON.stringify(animation.keyframes)), [
       {
-        width: "300px",
         height: "120px",
         top: oldTop + "px",
-        minWidth: "300px",
-        maxWidth: "300px",
         minHeight: "120px",
         maxHeight: "120px",
       },
       {
-        width: "420px",
         height: "200px",
         top: newTop + "px",
-        minWidth: "420px",
-        maxWidth: "420px",
         minHeight: "200px",
         maxHeight: "200px",
       },
@@ -1058,7 +1052,7 @@ test("resizeAnimation moves outside close button together with window", () => {
     assert.equal(buttonAnim.timing.duration, 280);
     assert.equal(buttonAnim.timing.easing, "cubic-bezier(0.2, 0, 0, 1)");
     assert.deepEqual(JSON.parse(JSON.stringify(buttonAnim.keyframes)), [
-      { translate: "-120px 40px" },
+      { translate: "0px 40px" },
       { translate: "0px 0px" },
     ]);
   } finally {
