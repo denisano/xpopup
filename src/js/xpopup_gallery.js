@@ -33,6 +33,11 @@
     return "translate3d(" + px + "px, 0px, 0px)";
   }
 
+  // Пауза между wheel-событиями, после которой жест считается новым.
+  // На трекпаде Chrome инерция дополнительно помечается event.momentum.
+  const WHEEL_GESTURE_GAP = 60;
+  const WHEEL_IDLE_TIME = 120;
+
   function _isOnlyImageSource(winData) {
     return !!(winData && winData.opts && winData.opts.type === "image");
   }
@@ -835,6 +840,7 @@
       const el = st.getElements();
       const state = el && el._galleryScene;
       if (!state || state.winData !== winData) return false;
+      this._clearWheelPending(state);
       state.queue.push(direction);
       this._processQueue(state);
       return true;
@@ -902,6 +908,7 @@
       const winData = state.winData;
       const meta = winData._gallery;
       if (!meta || !meta.active) return false;
+      this._clearWheelPending(state);
       const targetIndex = this.getNeighborIndex(winData, direction);
       if (targetIndex === -1) return false;
       const startIndex = meta.index;
@@ -1012,24 +1019,113 @@
       }
     }
 
-    _clearWheelUnlockTimer(state) {
-      if (state._wheelUnlockTimer) {
-        clearTimeout(state._wheelUnlockTimer);
-        state._wheelUnlockTimer = null;
+    _clearWheelPendingTimer(state) {
+      if (state._wheelPendingTimer) {
+        clearTimeout(state._wheelPendingTimer);
+        state._wheelPendingTimer = null;
       }
     }
 
+    _clearWheelPending(state) {
+      this._clearWheelPendingTimer(state);
+      state.wheelPending = null;
+    }
+
+    /** Фиксирует совершённый свайп и защищает от его инерционного хвоста. */
+    _lockWheel(state, sign, now) {
+      state.wheelLocked = true;
+      state.wheelLockedSign = sign;
+      state.wheelSawMomentum = false;
+      state.wheelLastTime = now;
+    }
+
     /**
-     * Гасит инерцию трекпада: после совершённого свайпа события того же
-     * направления игнорируются, пока поток wheel-событий не затихнет.
+     * Проверяет, можно ли принять событие после совершённого свайпа.
+     * Возвращает false для продолжения того же жеста и его инерции;
+     * новый свайп (другое направление, после инерции или паузы) снимает
+     * блокировку.
      */
-    _unlockWheelLater(state) {
-      this._clearWheelUnlockTimer(state);
-      state._wheelUnlockTimer = setTimeout(function () {
-        state._wheelUnlockTimer = null;
+    _consumeWheelLock(state, momentum, sign, now) {
+      if (!state.wheelLocked) return true;
+      if (sign !== state.wheelLockedSign) {
+        // Обратное движение — точно новый жест.
         state.wheelLocked = false;
         state.wheelLockedSign = 0;
-      }, 160);
+        state.wheelSawMomentum = false;
+        return true;
+      }
+      const gap = now - (state.wheelLastTime || 0);
+      state.wheelLastTime = now;
+      if (momentum === true) {
+        // Инерционный хвост отпущенного трекпада.
+        state.wheelSawMomentum = true;
+        return false;
+      }
+      if (state.wheelSawMomentum) {
+        // После инерции снова пошли обычные события — палец на трекпаде.
+        state.wheelLocked = false;
+        state.wheelLockedSign = 0;
+        state.wheelSawMomentum = false;
+        return true;
+      }
+      if (gap < WHEEL_GESTURE_GAP) {
+        // Продолжение того же непрерывного жеста (палец ещё на трекпаде).
+        return false;
+      }
+      state.wheelLocked = false;
+      state.wheelLockedSign = 0;
+      return true;
+    }
+
+    /**
+     * Новый wheel-жест, начавшийся во время перехода/загрузки: визуально
+     * вести слайд сейчас нельзя, но накопленный сдвиг ставит переход в
+     * очередь, чтобы быстрый повторный свайп не терялся.
+     */
+    _onWheelPending(state, deltaX, sign, now) {
+      let pending = state.wheelPending;
+      if (
+        pending &&
+        pending.lastTime &&
+        now - pending.lastTime > WHEEL_GESTURE_GAP
+      ) {
+        // Прошлый незавершённый жест уже закончился.
+        pending.dx = 0;
+      }
+      if (!pending) {
+        pending = state.wheelPending = {
+          dx: 0,
+          width: this._sceneWidth(state),
+        };
+      }
+      pending.dx -= deltaX;
+      pending.lastTime = now;
+
+      this._clearWheelPendingTimer(state);
+      state._wheelPendingTimer = setTimeout(
+        function () {
+          state._wheelPendingTimer = null;
+          state.wheelPending = null;
+        }.bind(this),
+        WHEEL_IDLE_TIME,
+      );
+
+      const dx = pending.dx;
+      const direction = dx < 0 ? "right" : dx > 0 ? "left" : null;
+      if (!direction) return;
+      const targetIndex = this.getNeighborIndex(state.winData, direction);
+      if (targetIndex === -1) return;
+
+      const width = pending.width || this._sceneWidth(state);
+      const threshold = Math.max(48, Math.min(width * 0.2, 120));
+      if (Math.abs(dx) < threshold) return;
+
+      const meta = state.winData._gallery;
+      if (!meta || !meta.active) return;
+      this._clearWheelPending(state);
+      this._lockWheel(state, sign, now);
+      state.queue.push(direction);
+      this._processQueue(state);
     }
 
     _finishWheel(state, wheel) {
@@ -1049,7 +1145,8 @@
      * Горизонтальный wheel-жест (два пальца на трекпаде или горизонтальное
      * колесо): слайд следует за жестом, при пересечении порога запускается
      * обычный плавный переход. Инерция после отпускания пальцев не листает
-     * галерею повторно и не откладывает завершение перехода.
+     * галерею повторно и не откладывает завершение перехода; новый свайп
+     * во время перехода ставится в очередь.
      */
     _onWheel(state, e) {
       if (!state.el || state.el._galleryScene !== state) return;
@@ -1062,7 +1159,16 @@
 
       const rawX = typeof e.deltaX === "number" ? e.deltaX : 0;
       const rawY = typeof e.deltaY === "number" ? e.deltaY : 0;
-      if (Math.abs(rawX) <= Math.abs(rawY) || Math.abs(rawX) < 0.5) return;
+      const momentum = e.momentum === true;
+      if (Math.abs(rawX) <= Math.abs(rawY) || Math.abs(rawX) < 0.5) {
+        // Фазовые события трекпада могут иметь нулевую дельту. Отмечаем
+        // инерцию/отпускание, чтобы следующий обычный свайп не потерялся.
+        if (state.wheelLocked && momentum) {
+          state.wheelSawMomentum = true;
+          state.wheelLastTime = Date.now();
+        }
+        return;
+      }
 
       // Не даём браузеру прокрутить страницу или запустить свайп истории.
       if (e.cancelable) e.preventDefault();
@@ -1086,22 +1192,30 @@
             : 1;
       const deltaX = rawX * unit;
       const sign = deltaX > 0 ? 1 : -1;
+      const now = Date.now();
 
-      if (state.wheelLocked) {
-        this._unlockWheelLater(state);
-        if (sign === state.wheelLockedSign) return;
-        // Свайп в обратную сторону — это уже новый жест.
-        this._clearWheelUnlockTimer(state);
-        state.wheelLocked = false;
-        state.wheelLockedSign = 0;
+      if (!this._consumeWheelLock(state, momentum, sign, now)) return;
+
+      if (state.drag) return;
+      if (state.transition || state.processing) {
+        this._onWheelPending(state, deltaX, sign, now);
+        return;
       }
-
-      if (state.transition || state.drag || state.processing) return;
 
       let wheel = state.wheel;
       if (!wheel) {
+        const pending = state.wheelPending;
+        let startDx = 0;
+        if (pending) {
+          const fresh =
+            !pending.lastTime ||
+            now - pending.lastTime <= WHEEL_GESTURE_GAP;
+          if (fresh) startDx = pending.dx;
+          this._clearWheelPendingTimer(state);
+          state.wheelPending = null;
+        }
         wheel = state.wheel = {
-          dx: 0,
+          dx: startDx,
           dy: 0,
           mode: "horizontal",
           direction: null,
@@ -1126,9 +1240,7 @@
           const direction = wheel.direction;
           const offset = wheel.offset;
           state.wheel = null;
-          state.wheelLocked = true;
-          state.wheelLockedSign = sign;
-          this._unlockWheelLater(state);
+          this._lockWheel(state, sign, now);
           this._runTransition(state, targetIndex, direction, offset, true);
           return;
         }
@@ -1138,7 +1250,7 @@
           state._wheelFinishTimer = null;
           this._finishWheel(state, wheel);
         }.bind(this),
-        120,
+        WHEEL_IDLE_TIME,
       );
     }
 
@@ -1451,8 +1563,11 @@
         wheel: null,
         wheelLocked: false,
         wheelLockedSign: 0,
+        wheelSawMomentum: false,
+        wheelLastTime: 0,
+        wheelPending: null,
         _wheelFinishTimer: null,
-        _wheelUnlockTimer: null,
+        _wheelPendingTimer: null,
         transition: null,
         queue: [],
         processing: false,
@@ -1549,13 +1664,15 @@
       state.processing = false;
       this._removeDragWindowListeners(state);
       this._clearWheelFinishTimer(state);
-      this._clearWheelUnlockTimer(state);
+      this._clearWheelPending(state);
       this._clearAnimations(state);
       this._removeNeighborSlide(state);
       state.drag = null;
       state.wheel = null;
       state.wheelLocked = false;
       state.wheelLockedSign = 0;
+      state.wheelSawMomentum = false;
+      state.wheelLastTime = 0;
       state.suppressClickUntil = 0;
 
       if (state.boxEl) {

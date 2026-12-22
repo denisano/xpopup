@@ -257,13 +257,15 @@ function pointerEvent(window, type, { x, y, pointerId = 1, pointerType = "touch"
   return event;
 }
 
-function wheelEvent(window, deltaX, deltaY = 0) {
-  return new window.WheelEvent("wheel", {
+function wheelEvent(window, deltaX, deltaY = 0, { momentum = false } = {}) {
+  const event = new window.WheelEvent("wheel", {
     deltaX,
     deltaY,
     bubbles: true,
     cancelable: true,
   });
+  Object.defineProperty(event, "momentum", { value: momentum });
+  return event;
 }
 
 test("gallery preload cache and timer are cleared on close", async () => {
@@ -450,7 +452,7 @@ test("gallery follows horizontal trackpad wheel and ignores inertia after commit
     window.document.querySelector(".b-xpopup-image__img");
 
   // Инерционные события того же направления не листают дальше.
-  const inertia = wheelEvent(window, 80);
+  const inertia = wheelEvent(window, 80, 0, { momentum: true });
   currentImg().dispatchEvent(inertia);
   assert.equal(inertia.defaultPrevented, true);
   await wait(20);
@@ -468,6 +470,135 @@ test("gallery follows horizontal trackpad wheel and ignores inertia after commit
   currentImg().dispatchEvent(wheelEvent(window, 130));
   await wait(20);
   assert.equal(winData._gallery.index, 1);
+});
+
+test("gallery accepts second same-direction wheel swipe during transition", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const finishes = [];
+  stubAnimations(window, {
+    finish: () => new Promise((resolve) => finishes.push(resolve)),
+  });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const currentImg = () =>
+    window.document.querySelector(".b-xpopup-image__img");
+  const flushAnimations = async () => {
+    const pending = finishes.splice(0);
+    pending.forEach((resolve) => resolve());
+    await wait(20);
+  };
+
+  // Первый свайп: 70 + 60 = 130px, порог 120px пересечён.
+  currentImg().dispatchEvent(wheelEvent(window, 70));
+  currentImg().dispatchEvent(wheelEvent(window, 60));
+  assert.ok(state.transition, "first transition should be in progress");
+  assert.equal(state.wheelLocked, true);
+
+  // Палец отпущен, трекпад прислал инерцию: она игнорируется.
+  currentImg().dispatchEvent(wheelEvent(window, 85, 0, { momentum: true }));
+  assert.equal(winData._gallery.index, 0);
+  assert.equal(state.wheelPending, null);
+
+  // Второй свайп в ту же сторону, пока первый переход ещё идёт.
+  currentImg().dispatchEvent(wheelEvent(window, 130));
+  assert.equal(state.wheelLocked, true);
+  assert.equal(state.wheelPending, null);
+  assert.equal(state.processing, true);
+  assert.equal(state.queue.length, 1);
+  assert.equal(state.queue[0], "right");
+  assert.equal(winData._gallery.index, 0);
+
+  await flushAnimations();
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+  assert.ok(state.transition, "second transition should start after first");
+
+  await flushAnimations();
+  assert.equal(winData._gallery.index, 2);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 3");
+  assert.equal(state.processing, false);
+  assert.equal(state.transition, null);
+  assert.equal(el.$content.find(".b-xpopup-image__slide").length, 1);
+});
+
+test("gallery keeps partial wheel swipe when transition ends mid-gesture", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const finishes = [];
+  stubAnimations(window, {
+    finish: () => new Promise((resolve) => finishes.push(resolve)),
+  });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const state = $.xpopup.getStorage().getElements()._galleryScene;
+  const currentImg = () =>
+    window.document.querySelector(".b-xpopup-image__img");
+  const flushAnimations = async () => {
+    const pending = finishes.splice(0);
+    pending.forEach((resolve) => resolve());
+    await wait(20);
+  };
+
+  currentImg().dispatchEvent(wheelEvent(window, 120));
+  assert.ok(state.transition);
+  currentImg().dispatchEvent(wheelEvent(window, 30, 0, { momentum: true }));
+
+  // Часть второго свайпа пришлась на переход, часть — уже после него.
+  currentImg().dispatchEvent(wheelEvent(window, 70));
+  assert.ok(state.wheelPending);
+  assert.equal(state.wheelLocked, false);
+
+  await flushAnimations();
+  assert.equal(winData._gallery.index, 1);
+  assert.ok(state.wheelPending, "partial offset should survive transition");
+
+  currentImg().dispatchEvent(wheelEvent(window, 60));
+  assert.equal(state.wheelPending, null);
+  assert.ok(state.transition, "second transition should start");
+
+  await flushAnimations();
+  assert.equal(winData._gallery.index, 2);
+  assert.equal(state.transition, null);
+  assert.equal(state.processing, false);
+});
+
+test("gallery queues reverse wheel swipe during transition after inertia", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const finishes = [];
+  stubAnimations(window, {
+    finish: () => new Promise((resolve) => finishes.push(resolve)),
+  });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const state = $.xpopup.getStorage().getElements()._galleryScene;
+  const currentImg = () =>
+    window.document.querySelector(".b-xpopup-image__img");
+  const flushAnimations = async () => {
+    const pending = finishes.splice(0);
+    pending.forEach((resolve) => resolve());
+    await wait(20);
+  };
+
+  currentImg().dispatchEvent(wheelEvent(window, 130));
+  assert.ok(state.transition);
+  currentImg().dispatchEvent(wheelEvent(window, 40, 0, { momentum: true }));
+
+  // Обратный свайп во время перехода тоже должен поставиться в очередь.
+  currentImg().dispatchEvent(wheelEvent(window, -130));
+  assert.equal(state.wheelLocked, true);
+  assert.equal(state.wheelLockedSign, -1);
+
+  await flushAnimations();
+  assert.equal(winData._gallery.index, 1);
+  await flushAnimations();
+  assert.equal(winData._gallery.index, 0);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 1");
+  assert.equal(state.processing, false);
+  assert.equal(state.transition, null);
 });
 
 test("gallery reuses cached image elements when navigating", async () => {
