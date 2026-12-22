@@ -246,7 +246,7 @@
     findBoxWindows(filters, boxId) {
       filters = filters || {};
       filters.boxId = this.getBox(boxId).id;
-      return this.findWindows(filters);
+      return this.findWindows(filters, boxId);
     }
 
     findWindows(filters, boxId) {

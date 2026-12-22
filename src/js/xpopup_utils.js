@@ -82,6 +82,126 @@
     }
 
     /**
+     * Определяет платформу по данным браузера.
+     * Возвращает: ios, android, windows, linux, macos или other.
+     *
+     * iPadOS 13+ может представляться как Macintosh/MacIntel, поэтому
+     * учитываем наличие нескольких touch-точек. Android проверяем раньше
+     * Linux, так как в его User Agent обычно есть слово Linux.
+     */
+    getPlatform() {
+      const nav = typeof navigator !== "undefined" ? navigator : {};
+      const ua = String(nav.userAgent || "").toLowerCase();
+      const platform = String(nav.platform || "").toLowerCase();
+      const uaDataPlatform = String(
+        (nav.userAgentData && nav.userAgentData.platform) || "",
+      ).toLowerCase();
+      const maxTouchPoints = Number(nav.maxTouchPoints) || 0;
+
+      if (
+        /iphone|ipad|ipod/.test(ua) ||
+        ((platform === "macintel" || /macintosh/.test(ua)) &&
+          maxTouchPoints > 1)
+      ) {
+        return "ios";
+      }
+      if (/android/.test(ua) || /android/.test(uaDataPlatform)) {
+        return "android";
+      }
+      if (
+        /^win/.test(platform) ||
+        /windows/.test(ua) ||
+        /windows/.test(uaDataPlatform)
+      ) {
+        return "windows";
+      }
+      if (
+        /mac/.test(platform) ||
+        /macintosh|mac os x/.test(ua) ||
+        /macos/.test(uaDataPlatform)
+      ) {
+        return "macos";
+      }
+      if (
+        /linux|x11/.test(platform) ||
+        /linux|x11/.test(ua) ||
+        /linux/.test(uaDataPlatform)
+      ) {
+        return "linux";
+      }
+      return "other";
+    }
+
+    /**
+     * Возвращает системный скин для текущей платформы (для skin: 'auto').
+     */
+    getSystemSkin() {
+      const map = {
+        ios: "ios",
+        android: "material3",
+        windows: "windows",
+        linux: "linux-gnome",
+        macos: "macos",
+      };
+      return map[this.getPlatform()] || "default";
+    }
+
+    /**
+     * Возвращает true, если системная тема тёмная.
+     * Если matchMedia недоступен, считаем тему светлой.
+     */
+    prefersDarkMode() {
+      if (typeof window === "undefined" || !window.matchMedia) {
+        return false;
+      }
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      return !!(mq && mq.matches);
+    }
+
+    /**
+     * Разрешает значение опции darkMode в boolean:
+     * true/"true" — тёмный режим, "auto" — по системной теме, иначе светлый.
+     */
+    resolveDarkMode(darkMode) {
+      if (darkMode === true || darkMode === "true") {
+        return true;
+      }
+      if (darkMode === "auto") {
+        return this.prefersDarkMode();
+      }
+      return false;
+    }
+
+    /**
+     * Разрешает опцию skin в массив имён скинов:
+     * заменяет токен 'auto' на системный скин и при тёмном режиме
+     * добавляет суффикс '-dark' к основному (первому) скину, если он ещё не тёмный.
+     * Возвращает новый массив и не изменяет исходное значение опции.
+     */
+    resolveSkin(skin, darkMode) {
+      const rawSkins = Array.isArray(skin)
+        ? skin
+        : String(skin === null || skin === undefined ? "" : skin).split(".");
+      const skins = rawSkins
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+        .map((item) => (item === "auto" ? this.getSystemSkin() : item));
+
+      if (skins.length === 0) {
+        skins.push("default");
+      }
+
+      if (this.resolveDarkMode(darkMode)) {
+        const hasDarkSkin = skins.some((item) => item.endsWith("-dark"));
+        if (!hasDarkSkin) {
+          skins[0] = skins[0] + "-dark";
+        }
+      }
+
+      return skins;
+    }
+
+    /**
      * Возвращает true, если используется смартфон.
      * Использует комбинацию: User Agent, pointer, touch, ширина экрана.
      *
@@ -92,7 +212,9 @@
     isPhone() {
       const ua = navigator.userAgent || "";
       const isMobileUA = /Mobi|Android|iPhone|iPod/i.test(ua);
-      const hasCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+      const hasCoarsePointer = !!(
+        window.matchMedia && window.matchMedia("(pointer: coarse)").matches
+      );
       const hasTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
       const smallScreen = window.innerWidth < 480;
 
@@ -107,7 +229,9 @@
       const isTabletUA =
         /iPad|Tablet|PlayBook/i.test(ua) ||
         (/Android/i.test(ua) && !/Mobi/i.test(ua));
-      const hasCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+      const hasCoarsePointer = !!(
+        window.matchMedia && window.matchMedia("(pointer: coarse)").matches
+      );
       const hasTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
       const mediumScreen = window.innerWidth >= 480 && window.innerWidth < 1024;
 

@@ -22,11 +22,13 @@
 - **Программное управление** — `open()` возвращает id окна, `update()` обновляет контент и опции текущего окна или по id, `getCurrentWindow()`/`getWindow()`/`getWindows()`, `close()`, `back()`, `isOpen()`
 
 ### 🎨 Скины и темы
-- **8 светлых скинов**: default, vk, strong, lite, ios, material3, ya, gos
-- **8 тёмных версий**: у каждого скина есть `-dark`-вариант (`default-dark`, `vk-dark`, ...)
-- **Тёмный режим**: флаг `darkMode: true` (boolean) добавляет суффикс `-dark` к имени скина.
-  Автопереключение по системной теме `prefers-color-scheme: dark` делается на стороне
-  приложения через `matchMedia()` и передаётся как boolean (`darkMode: 'auto'` не поддерживается)
+- **11 светлых скинов**: default, vk, strong, lite, ios, material3, ya, gos, windows, linux-gnome, macos
+- **11 тёмных версий**: у каждого скина есть `-dark`-вариант (`default-dark`, `vk-dark`, ...), всего 22 скина
+- **Тёмный режим**: `darkMode: true` добавляет суффикс `-dark` к имени скина, а `darkMode: 'auto'`
+  выбирает тему по системной настройке `prefers-color-scheme: dark` и переключает уже открытые окна
+  в реальном времени (без перезагрузки контента; без `matchMedia` — светлая тема)
+- **Автовыбор скина под платформу**: `skin: 'auto'` — iOS/iPadOS → `ios`, Android → `material3`,
+  Windows → `windows`, Linux → `linux-gnome`, macOS → `macos`, неизвестная платформа → `default`
 - **Модификаторы** — гибкая настройка отступов, заголовков, фона (`skinMod`)
 - **CSS-переменные** — полная кастомизация без перекомпиляции
 
@@ -113,6 +115,16 @@ $.xpopup.open({
     type: 'inline',
     headerCaption: 'Заголовок окна',
     content: '#my-hidden-content'
+});
+
+// Системный скин под платформу и тема по системной настройке
+// (живое переключение при смене темы в ОС)
+$.xpopup.open({
+    type: 'inline',
+    headerCaption: 'Системное окно',
+    content: '#my-hidden-content',
+    skin: 'auto',
+    darkMode: 'auto' // true | false | 'auto'
 });
 
 // Открыть окно с собственным id и получить обновлённые данные окна

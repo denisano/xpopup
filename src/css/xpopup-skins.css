@@ -15,6 +15,9 @@
      2.6. MATERIAL3    — Material Design 3
      2.7. YA           — Яндекс
      2.8. GOS          — Госуслуги (минимализм, синий акцент)
+     2.9. WINDOWS      — Windows 11 (Fluent Design)
+     2.10. LINUX-GNOME — GNOME / Adwaita (Linux)
+     2.11. MACOS       — macOS (Big Sur и новее)
    
    ЧАСТЬ 3. ТЁМНЫЕ СКИНЫ
      3.1. DEFAULT-DARK
@@ -25,6 +28,9 @@
      3.6. MATERIAL3-DARK
      3.7. YA-DARK
      3.8. GOS-DARK
+     3.9. WINDOWS-DARK
+     3.10. LINUX-GNOME-DARK
+     3.11. MACOS-DARK
    
    ЧАСТЬ 4. МОДИФИКАТОРЫ СКИНОВ (skinmod)
      Применяются совместно с любым скином.
@@ -40,6 +46,8 @@
    2. Тёмные скины подключаются:
       - Автоматически: через опцию darkMode: true
         (имя скина = оригинальное + '-dark')
+      - По системной теме: darkMode: 'auto'
+        (prefers-color-scheme: dark, живое переключение)
       - Явно: data-xpopup-skin='vk-dark'
    
    3. CSS-переменные имеют fallback-значения,
@@ -265,8 +273,8 @@
   --xpopup__ico_back_color: #000;
   --xpopup__ico_actions_color: #000;
   --xpopup__ico_question_color: #000;
-  /* --xpopup__ico_arrow_left_color: #000;
-  --xpopup__ico_arrow_right_color: #000; */
+  --xpopup__ico_arrow_left_color: #000;
+  --xpopup__ico_arrow_right_color: #000;
 }
 
 /* Бокс */
@@ -394,8 +402,8 @@
   --xpopup__ico_back_color: #fff;
   --xpopup__ico_actions_color: #fff;
   --xpopup__ico_question_color: #fff;
-  /* --xpopup__ico_arrow_left_color: #fff;
-  --xpopup__ico_arrow_right_color: #fff; */
+  --xpopup__ico_arrow_left_color: #fff;
+  --xpopup__ico_arrow_right_color: #fff;
 }
 
 /* Бокс */
@@ -673,8 +681,8 @@
   --xpopup__ico_back_color: #007aff;
   --xpopup__ico_actions_color: #8e8e93;
   --xpopup__ico_question_color: #8e8e93;
-  /* --xpopup__ico_arrow_left_color: #8e8e93;
-  --xpopup__ico_arrow_right_color: #8e8e93; */
+  --xpopup__ico_arrow_left_color: #8e8e93;
+  --xpopup__ico_arrow_right_color: #8e8e93;
 }
 
 /* Бокс */
@@ -826,8 +834,8 @@
   --xpopup__ico_back_color: #6750a4;
   --xpopup__ico_actions_color: #49454f;
   --xpopup__ico_question_color: #49454f;
-  /* --xpopup__ico_arrow_left_color: #49454f;
-  --xpopup__ico_arrow_right_color: #49454f; */
+  --xpopup__ico_arrow_left_color: #49454f;
+  --xpopup__ico_arrow_right_color: #49454f;
 }
 
 /* Бокс */
@@ -976,8 +984,8 @@
   --xpopup__ico_back_color: #999;
   --xpopup__ico_actions_color: #999;
   --xpopup__ico_question_color: #999;
-  /* --xpopup__ico_arrow_left_color: #999;
-  --xpopup__ico_arrow_right_color: #999; */
+  --xpopup__ico_arrow_left_color: #999;
+  --xpopup__ico_arrow_right_color: #999;
 }
 
 /* Бокс */
@@ -1259,6 +1267,501 @@
 /* Адаптивность */
 /* @media (max-width: 767px) {
   .b-xpopup_skin_gos {
+    --xpopup__box_padding: 0px;
+    --xpopup_border-radius: 0px;
+  }
+} */
+
+
+/* ============================================================
+   2.9. SKIN: WINDOWS
+        В стилистике Windows 11 (Fluent Design): Segoe UI,
+        скругления 8px, системный синий акцент #0067c0.
+   ============================================================ */
+.b-xpopup_skin_windows {
+
+  /* --- Переменные --- */
+  --xpopup_border-radius: 8px;
+  --xpopup_background: #f9f9f9;
+  --xpopup_box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.18);
+  --xpopup_padding_base: 20px;
+
+  --xpopup__box_padding: 8px;
+
+  --xpopup__header_height: 48px;
+  --xpopup__header_background: #f3f3f3;
+  --xpopup__header_color: #1b1b1b;
+  --xpopup__header_border-bottom: 1px solid #e5e5e5;
+  --xpopup__header_font-size: 14px;
+  --xpopup__header_font-weight: 600;
+
+  --xpopup__content_padding: var(--xpopup_padding_base);
+  --xpopup__content_color: #1b1b1b;
+
+  --xpopup__footer_background: #f3f3f3;
+  --xpopup__footer_border-top: 1px solid #e5e5e5;
+  --xpopup__footer_color: #1b1b1b;
+
+  --xpopup__close_type_inside: #5f5f5f;
+
+  --xpopup__ico_close_color: #5f5f5f;
+  --xpopup__ico_close_color_outside: #fff;
+  --xpopup__ico_back_color: #0067c0;
+  --xpopup__ico_actions_color: #5f5f5f;
+  --xpopup__ico_question_color: #5f5f5f;
+  --xpopup__ico_arrow_left_color: #5f5f5f;
+  --xpopup__ico_arrow_right_color: #5f5f5f;
+}
+
+/* Бокс */
+.b-xpopup_skin_windows.b-xpopup__box {
+  padding-top: var(--xpopup__box_padding);
+  padding-bottom: var(--xpopup__box_padding);
+}
+
+/* Контейнер */
+.b-xpopup_skin_windows .b-xpopup__content-container {
+  position: relative;
+  text-align: left;
+  min-width: 200px;
+  border-radius: var(--xpopup_border-radius);
+  box-shadow: var(--xpopup_box-shadow);
+  overflow: hidden;
+  background: var(--xpopup_background);
+}
+
+/* Контент */
+.b-xpopup_skin_windows .b-xpopup__content {
+  background: var(--xpopup_background);
+  padding: var(--xpopup__content_padding);
+  color: var(--xpopup__content_color);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Скругления */
+.b-xpopup_skin_windows.b-xpopup_has-header_true .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+.b-xpopup_skin_windows.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.b-xpopup_skin_windows .b-xpopup__footer-container {
+  border-radius: 0;
+}
+.b-xpopup_skin_windows.b-xpopup_has-footer_true .b-xpopup__footer-container {
+  border-bottom-left-radius: var(--xpopup_border-radius);
+  border-bottom-right-radius: var(--xpopup_border-radius);
+  overflow: hidden;
+}
+.b-xpopup_skin_windows .b-xpopup__header {
+  border-radius: 0;
+}
+.b-xpopup_skin_windows.b-xpopup_has-header_true .b-xpopup__header {
+  border-top-left-radius: var(--xpopup_border-radius);
+  border-top-right-radius: var(--xpopup_border-radius);
+}
+
+/* Шапка */
+.b-xpopup_skin_windows .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
+  color: var(--xpopup__header_color);
+  font-weight: var(--xpopup__header_font-weight);
+  font-size: var(--xpopup__header_font-size);
+  padding: 0 calc(var(--xpopup_padding_base, 20px) + 30px) 0 var(--xpopup_padding_base, 20px);
+  height: var(--xpopup__header_height);
+  display: flex;
+  align-items: center;
+  line-height: 1.2;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+.b-xpopup_skin_windows .b-xpopup__header a {
+  color: var(--xpopup__header_color);
+}
+.b-xpopup_skin_windows .b-xpopup__header-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-xpopup_skin_windows .b-xpopup__header-subcaption {
+  font-size: 0.78em;
+  font-weight: normal;
+  opacity: 0.65;
+}
+.b-xpopup_skin_windows .b-xpopup__header-icon {
+  font-size: 24px;
+  width: 28px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 4px;
+  display: inline-flex;
+}
+
+/* Подвал */
+.b-xpopup_skin_windows .b-xpopup__footer {
+  padding: var(--xpopup_padding_base);
+  background: var(--xpopup__footer_background);
+  color: var(--xpopup__footer_color);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+}
+.b-xpopup_skin_windows.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom: var(--xpopup__footer_border-top);
+}
+
+/* Кнопка закрытия */
+.b-xpopup_skin_windows .b-xpopup__close_type_inside {
+  color: var(--xpopup__close_type_inside);
+}
+
+/* Ошибки */
+.b-xpopup_skin_windows .b-xpopup-error {
+  border-radius: var(--xpopup_border-radius);
+  background: #fde7e9;
+  border: 1px solid #f1bbbc;
+  color: #a4262c;
+}
+.b-xpopup_skin_windows .b-xpopup-error a {
+  color: #a4262c;
+}
+
+/* Адаптивность */
+/* @media (max-width: 767px) {
+  .b-xpopup_skin_windows {
+    --xpopup__box_padding: 0px;
+    --xpopup_border-radius: 0px;
+  }
+} */
+
+
+/* ============================================================
+   2.10. SKIN: LINUX-GNOME
+        В стилистике GNOME / Adwaita: шрифт Cantarell,
+        скругления 12px, синий акцент #3584e4.
+   ============================================================ */
+.b-xpopup_skin_linux-gnome {
+
+  /* --- Переменные --- */
+  --xpopup_border-radius: 12px;
+  --xpopup_background: #ffffff;
+  --xpopup_box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 8px 24px rgba(0, 0, 0, 0.18);
+  --xpopup_padding_base: 20px;
+
+  --xpopup__box_padding: 8px;
+
+  --xpopup__header_height: 46px;
+  --xpopup__header_background: #ebebeb;
+  --xpopup__header_color: #2e3436;
+  --xpopup__header_border-bottom: 1px solid #d6d6d6;
+  --xpopup__header_font-size: 15px;
+  --xpopup__header_font-weight: 600;
+
+  --xpopup__content_padding: var(--xpopup_padding_base);
+  --xpopup__content_color: #2e3436;
+
+  --xpopup__footer_background: #f6f5f4;
+  --xpopup__footer_border-top: 1px solid #d6d6d6;
+  --xpopup__footer_color: #2e3436;
+
+  --xpopup__close_type_inside: #5e5c64;
+
+  --xpopup__ico_close_color: #5e5c64;
+  --xpopup__ico_close_color_outside: #fff;
+  --xpopup__ico_back_color: #3584e4;
+  --xpopup__ico_actions_color: #5e5c64;
+  --xpopup__ico_question_color: #5e5c64;
+  --xpopup__ico_arrow_left_color: #5e5c64;
+  --xpopup__ico_arrow_right_color: #5e5c64;
+}
+
+/* Бокс */
+.b-xpopup_skin_linux-gnome.b-xpopup__box {
+  padding-top: var(--xpopup__box_padding);
+  padding-bottom: var(--xpopup__box_padding);
+}
+
+/* Контейнер */
+.b-xpopup_skin_linux-gnome .b-xpopup__content-container {
+  position: relative;
+  text-align: left;
+  min-width: 200px;
+  border-radius: var(--xpopup_border-radius);
+  box-shadow: var(--xpopup_box-shadow);
+  overflow: hidden;
+  background: var(--xpopup_background);
+}
+
+/* Контент */
+.b-xpopup_skin_linux-gnome .b-xpopup__content {
+  background: var(--xpopup_background);
+  padding: var(--xpopup__content_padding);
+  color: var(--xpopup__content_color);
+  font-family: "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Скругления */
+.b-xpopup_skin_linux-gnome.b-xpopup_has-header_true .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+.b-xpopup_skin_linux-gnome.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.b-xpopup_skin_linux-gnome .b-xpopup__footer-container {
+  border-radius: 0;
+}
+.b-xpopup_skin_linux-gnome.b-xpopup_has-footer_true .b-xpopup__footer-container {
+  border-bottom-left-radius: var(--xpopup_border-radius);
+  border-bottom-right-radius: var(--xpopup_border-radius);
+  overflow: hidden;
+}
+.b-xpopup_skin_linux-gnome .b-xpopup__header {
+  border-radius: 0;
+}
+.b-xpopup_skin_linux-gnome.b-xpopup_has-header_true .b-xpopup__header {
+  border-top-left-radius: var(--xpopup_border-radius);
+  border-top-right-radius: var(--xpopup_border-radius);
+}
+
+/* Шапка */
+.b-xpopup_skin_linux-gnome .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
+  color: var(--xpopup__header_color);
+  font-weight: var(--xpopup__header_font-weight);
+  font-size: var(--xpopup__header_font-size);
+  padding: 0 calc(var(--xpopup_padding_base, 20px) + 30px) 0 var(--xpopup_padding_base, 20px);
+  height: var(--xpopup__header_height);
+  display: flex;
+  align-items: center;
+  line-height: 1.2;
+  font-family: "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif;
+}
+.b-xpopup_skin_linux-gnome .b-xpopup__header a {
+  color: var(--xpopup__header_color);
+}
+.b-xpopup_skin_linux-gnome .b-xpopup__header-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-xpopup_skin_linux-gnome .b-xpopup__header-subcaption {
+  font-size: 0.75em;
+  font-weight: normal;
+  opacity: 0.65;
+}
+.b-xpopup_skin_linux-gnome .b-xpopup__header-icon {
+  font-size: 26px;
+  width: 30px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 6px;
+  display: inline-flex;
+}
+
+/* Подвал */
+.b-xpopup_skin_linux-gnome .b-xpopup__footer {
+  padding: var(--xpopup_padding_base);
+  background: var(--xpopup__footer_background);
+  color: var(--xpopup__footer_color);
+  font-family: "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif;
+  font-size: 14px;
+}
+.b-xpopup_skin_linux-gnome.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom: var(--xpopup__footer_border-top);
+}
+
+/* Кнопка закрытия */
+.b-xpopup_skin_linux-gnome .b-xpopup__close_type_inside {
+  color: var(--xpopup__close_type_inside);
+}
+
+/* Ошибки */
+.b-xpopup_skin_linux-gnome .b-xpopup-error {
+  border-radius: var(--xpopup_border-radius);
+  background: #fce8e6;
+  border: 1px solid #f4b8b2;
+  color: #a51d2d;
+}
+.b-xpopup_skin_linux-gnome .b-xpopup-error a {
+  color: #a51d2d;
+}
+
+/* Адаптивность */
+/* @media (max-width: 767px) {
+  .b-xpopup_skin_linux-gnome {
+    --xpopup__box_padding: 0px;
+    --xpopup_border-radius: 0px;
+  }
+} */
+
+
+/* ============================================================
+   2.11. SKIN: MACOS
+        В стилистике macOS (Big Sur и новее): системный шрифт
+        San Francisco, скругления 12px, синий акцент #007aff.
+   ============================================================ */
+.b-xpopup_skin_macos {
+
+  /* --- Переменные --- */
+  --xpopup_border-radius: 12px;
+  --xpopup_background: #ffffff;
+  --xpopup_box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 12px 32px rgba(0, 0, 0, 0.22);
+  --xpopup_padding_base: 20px;
+
+  --xpopup__box_padding: 8px;
+
+  --xpopup__header_height: 52px;
+  --xpopup__header_background: #f6f6f6;
+  --xpopup__header_color: #1d1d1f;
+  --xpopup__header_border-bottom: 1px solid #dcdcdc;
+  --xpopup__header_font-size: 15px;
+  --xpopup__header_font-weight: 600;
+
+  --xpopup__content_padding: var(--xpopup_padding_base);
+  --xpopup__content_color: #1d1d1f;
+
+  --xpopup__footer_background: #f6f6f6;
+  --xpopup__footer_border-top: 1px solid #dcdcdc;
+  --xpopup__footer_color: #1d1d1f;
+
+  --xpopup__close_type_inside: #8e8e93;
+
+  --xpopup__ico_close_color: #8e8e93;
+  --xpopup__ico_close_color_outside: #fff;
+  --xpopup__ico_back_color: #007aff;
+  --xpopup__ico_actions_color: #8e8e93;
+  --xpopup__ico_question_color: #8e8e93;
+  --xpopup__ico_arrow_left_color: #8e8e93;
+  --xpopup__ico_arrow_right_color: #8e8e93;
+}
+
+/* Бокс */
+.b-xpopup_skin_macos.b-xpopup__box {
+  padding-top: var(--xpopup__box_padding);
+  padding-bottom: var(--xpopup__box_padding);
+}
+
+/* Контейнер */
+.b-xpopup_skin_macos .b-xpopup__content-container {
+  position: relative;
+  text-align: left;
+  min-width: 200px;
+  border-radius: var(--xpopup_border-radius);
+  box-shadow: var(--xpopup_box-shadow);
+  overflow: hidden;
+  background: var(--xpopup_background);
+}
+
+/* Контент */
+.b-xpopup_skin_macos .b-xpopup__content {
+  background: var(--xpopup_background);
+  padding: var(--xpopup__content_padding);
+  color: var(--xpopup__content_color);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Скругления */
+.b-xpopup_skin_macos.b-xpopup_has-header_true .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+.b-xpopup_skin_macos.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.b-xpopup_skin_macos .b-xpopup__footer-container {
+  border-radius: 0;
+}
+.b-xpopup_skin_macos.b-xpopup_has-footer_true .b-xpopup__footer-container {
+  border-bottom-left-radius: var(--xpopup_border-radius);
+  border-bottom-right-radius: var(--xpopup_border-radius);
+  overflow: hidden;
+}
+.b-xpopup_skin_macos .b-xpopup__header {
+  border-radius: 0;
+}
+.b-xpopup_skin_macos.b-xpopup_has-header_true .b-xpopup__header {
+  border-top-left-radius: var(--xpopup_border-radius);
+  border-top-right-radius: var(--xpopup_border-radius);
+}
+
+/* Шапка */
+.b-xpopup_skin_macos .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
+  color: var(--xpopup__header_color);
+  font-weight: var(--xpopup__header_font-weight);
+  font-size: var(--xpopup__header_font-size);
+  padding: 0 calc(var(--xpopup_padding_base, 20px) + 30px) 0 var(--xpopup_padding_base, 20px);
+  height: var(--xpopup__header_height);
+  display: flex;
+  align-items: center;
+  line-height: 1.2;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+.b-xpopup_skin_macos .b-xpopup__header a {
+  color: var(--xpopup__header_color);
+}
+.b-xpopup_skin_macos .b-xpopup__header-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-xpopup_skin_macos .b-xpopup__header-subcaption {
+  font-size: 0.75em;
+  font-weight: normal;
+  opacity: 0.6;
+}
+.b-xpopup_skin_macos .b-xpopup__header-icon {
+  font-size: 26px;
+  width: 30px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 7px;
+  display: inline-flex;
+}
+
+/* Подвал */
+.b-xpopup_skin_macos .b-xpopup__footer {
+  padding: var(--xpopup_padding_base);
+  background: var(--xpopup__footer_background);
+  color: var(--xpopup__footer_color);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 14px;
+}
+.b-xpopup_skin_macos.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom: var(--xpopup__footer_border-top);
+}
+
+/* Кнопка закрытия */
+.b-xpopup_skin_macos .b-xpopup__close_type_inside {
+  color: var(--xpopup__close_type_inside);
+}
+
+/* Ошибки */
+.b-xpopup_skin_macos .b-xpopup-error {
+  border-radius: var(--xpopup_border-radius);
+  background: #fff2f2;
+  border: 1px solid #ffd0d0;
+  color: #c41e3a;
+}
+.b-xpopup_skin_macos .b-xpopup-error a {
+  color: #c41e3a;
+}
+
+/* Адаптивность */
+/* @media (max-width: 767px) {
+  .b-xpopup_skin_macos {
     --xpopup__box_padding: 0px;
     --xpopup_border-radius: 0px;
   }
@@ -2440,6 +2943,498 @@
 /* Адаптивность */
 /* @media (max-width: 767px) {
   .b-xpopup_skin_gos-dark {
+    --xpopup__box_padding: 0px;
+    --xpopup_border-radius: 0px;
+  }
+} */
+
+
+/* ============================================================
+   3.9. SKIN: WINDOWS-DARK
+        Тёмная версия windows (Windows 11 Dark).
+   ============================================================ */
+.b-xpopup_skin_windows-dark {
+
+  /* --- Переменные --- */
+  --xpopup_border-radius: 8px;
+  --xpopup_background: #202020;
+  --xpopup_box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.5);
+  --xpopup_padding_base: 20px;
+
+  --xpopup__box_padding: 8px;
+
+  --xpopup__header_height: 48px;
+  --xpopup__header_background: #2b2b2b;
+  --xpopup__header_color: #f0f0f0;
+  --xpopup__header_border-bottom: 1px solid #3a3a3a;
+  --xpopup__header_font-size: 14px;
+  --xpopup__header_font-weight: 600;
+
+  --xpopup__content_padding: var(--xpopup_padding_base);
+  --xpopup__content_color: #f0f0f0;
+
+  --xpopup__footer_background: #2b2b2b;
+  --xpopup__footer_border-top: 1px solid #3a3a3a;
+  --xpopup__footer_color: #f0f0f0;
+
+  --xpopup__close_type_inside: #c9c9c9;
+
+  --xpopup__ico_close_color: #c9c9c9;
+  --xpopup__ico_close_color_outside: #fff;
+  --xpopup__ico_back_color: #60cdff;
+  --xpopup__ico_actions_color: #c9c9c9;
+  --xpopup__ico_question_color: #c9c9c9;
+  --xpopup__ico_arrow_left_color: #c9c9c9;
+  --xpopup__ico_arrow_right_color: #c9c9c9;
+}
+
+/* Бокс */
+.b-xpopup_skin_windows-dark.b-xpopup__box {
+  padding-top: var(--xpopup__box_padding);
+  padding-bottom: var(--xpopup__box_padding);
+}
+
+/* Контейнер */
+.b-xpopup_skin_windows-dark .b-xpopup__content-container {
+  position: relative;
+  text-align: left;
+  min-width: 200px;
+  border-radius: var(--xpopup_border-radius);
+  box-shadow: var(--xpopup_box-shadow);
+  overflow: hidden;
+  background: var(--xpopup_background);
+}
+
+/* Контент */
+.b-xpopup_skin_windows-dark .b-xpopup__content {
+  background: var(--xpopup_background);
+  padding: var(--xpopup__content_padding);
+  color: var(--xpopup__content_color);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Скругления */
+.b-xpopup_skin_windows-dark.b-xpopup_has-header_true .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+.b-xpopup_skin_windows-dark.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.b-xpopup_skin_windows-dark .b-xpopup__footer-container {
+  border-radius: 0;
+}
+.b-xpopup_skin_windows-dark.b-xpopup_has-footer_true .b-xpopup__footer-container {
+  border-bottom-left-radius: var(--xpopup_border-radius);
+  border-bottom-right-radius: var(--xpopup_border-radius);
+  overflow: hidden;
+}
+.b-xpopup_skin_windows-dark .b-xpopup__header {
+  border-radius: 0;
+}
+.b-xpopup_skin_windows-dark.b-xpopup_has-header_true .b-xpopup__header {
+  border-top-left-radius: var(--xpopup_border-radius);
+  border-top-right-radius: var(--xpopup_border-radius);
+}
+
+/* Шапка */
+.b-xpopup_skin_windows-dark .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
+  color: var(--xpopup__header_color);
+  font-weight: var(--xpopup__header_font-weight);
+  font-size: var(--xpopup__header_font-size);
+  padding: 0 calc(var(--xpopup_padding_base, 20px) + 30px) 0 var(--xpopup_padding_base, 20px);
+  height: var(--xpopup__header_height);
+  display: flex;
+  align-items: center;
+  line-height: 1.2;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+.b-xpopup_skin_windows-dark .b-xpopup__header a {
+  color: var(--xpopup__header_color);
+}
+.b-xpopup_skin_windows-dark .b-xpopup__header-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-xpopup_skin_windows-dark .b-xpopup__header-subcaption {
+  font-size: 0.78em;
+  font-weight: normal;
+  opacity: 0.7;
+}
+.b-xpopup_skin_windows-dark .b-xpopup__header-icon {
+  font-size: 24px;
+  width: 28px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 4px;
+  display: inline-flex;
+}
+
+/* Подвал */
+.b-xpopup_skin_windows-dark .b-xpopup__footer {
+  padding: var(--xpopup_padding_base);
+  background: var(--xpopup__footer_background);
+  color: var(--xpopup__footer_color);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+}
+.b-xpopup_skin_windows-dark.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom: var(--xpopup__footer_border-top);
+}
+
+/* Кнопка закрытия */
+.b-xpopup_skin_windows-dark .b-xpopup__close_type_inside {
+  color: var(--xpopup__close_type_inside);
+}
+
+/* Ошибки */
+.b-xpopup_skin_windows-dark .b-xpopup-error {
+  border-radius: var(--xpopup_border-radius);
+  background: #442726;
+  border: 1px solid #6b2f33;
+  color: #ffb3b6;
+}
+.b-xpopup_skin_windows-dark .b-xpopup-error a {
+  color: #ffb3b6;
+}
+
+/* Адаптивность */
+/* @media (max-width: 767px) {
+  .b-xpopup_skin_windows-dark {
+    --xpopup__box_padding: 0px;
+    --xpopup_border-radius: 0px;
+  }
+} */
+
+
+/* ============================================================
+   3.10. SKIN: LINUX-GNOME-DARK
+        Тёмная версия linux-gnome (Adwaita Dark).
+   ============================================================ */
+.b-xpopup_skin_linux-gnome-dark {
+
+  /* --- Переменные --- */
+  --xpopup_border-radius: 12px;
+  --xpopup_background: #242424;
+  --xpopup_box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.55);
+  --xpopup_padding_base: 20px;
+
+  --xpopup__box_padding: 8px;
+
+  --xpopup__header_height: 46px;
+  --xpopup__header_background: #303030;
+  --xpopup__header_color: #f6f5f4;
+  --xpopup__header_border-bottom: 1px solid #3d3d3d;
+  --xpopup__header_font-size: 15px;
+  --xpopup__header_font-weight: 600;
+
+  --xpopup__content_padding: var(--xpopup_padding_base);
+  --xpopup__content_color: #f6f5f4;
+
+  --xpopup__footer_background: #2a2a2a;
+  --xpopup__footer_border-top: 1px solid #3d3d3d;
+  --xpopup__footer_color: #f6f5f4;
+
+  --xpopup__close_type_inside: #b0b0b0;
+
+  --xpopup__ico_close_color: #b0b0b0;
+  --xpopup__ico_close_color_outside: #fff;
+  --xpopup__ico_back_color: #78aeed;
+  --xpopup__ico_actions_color: #b0b0b0;
+  --xpopup__ico_question_color: #b0b0b0;
+  --xpopup__ico_arrow_left_color: #b0b0b0;
+  --xpopup__ico_arrow_right_color: #b0b0b0;
+}
+
+/* Бокс */
+.b-xpopup_skin_linux-gnome-dark.b-xpopup__box {
+  padding-top: var(--xpopup__box_padding);
+  padding-bottom: var(--xpopup__box_padding);
+}
+
+/* Контейнер */
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__content-container {
+  position: relative;
+  text-align: left;
+  min-width: 200px;
+  border-radius: var(--xpopup_border-radius);
+  box-shadow: var(--xpopup_box-shadow);
+  overflow: hidden;
+  background: var(--xpopup_background);
+}
+
+/* Контент */
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__content {
+  background: var(--xpopup_background);
+  padding: var(--xpopup__content_padding);
+  color: var(--xpopup__content_color);
+  font-family: "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Скругления */
+.b-xpopup_skin_linux-gnome-dark.b-xpopup_has-header_true .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+.b-xpopup_skin_linux-gnome-dark.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__footer-container {
+  border-radius: 0;
+}
+.b-xpopup_skin_linux-gnome-dark.b-xpopup_has-footer_true .b-xpopup__footer-container {
+  border-bottom-left-radius: var(--xpopup_border-radius);
+  border-bottom-right-radius: var(--xpopup_border-radius);
+  overflow: hidden;
+}
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__header {
+  border-radius: 0;
+}
+.b-xpopup_skin_linux-gnome-dark.b-xpopup_has-header_true .b-xpopup__header {
+  border-top-left-radius: var(--xpopup_border-radius);
+  border-top-right-radius: var(--xpopup_border-radius);
+}
+
+/* Шапка */
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
+  color: var(--xpopup__header_color);
+  font-weight: var(--xpopup__header_font-weight);
+  font-size: var(--xpopup__header_font-size);
+  padding: 0 calc(var(--xpopup_padding_base, 20px) + 30px) 0 var(--xpopup_padding_base, 20px);
+  height: var(--xpopup__header_height);
+  display: flex;
+  align-items: center;
+  line-height: 1.2;
+  font-family: "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif;
+}
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__header a {
+  color: var(--xpopup__header_color);
+}
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__header-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__header-subcaption {
+  font-size: 0.75em;
+  font-weight: normal;
+  opacity: 0.7;
+}
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__header-icon {
+  font-size: 26px;
+  width: 30px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 6px;
+  display: inline-flex;
+}
+
+/* Подвал */
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__footer {
+  padding: var(--xpopup_padding_base);
+  background: var(--xpopup__footer_background);
+  color: var(--xpopup__footer_color);
+  font-family: "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif;
+  font-size: 14px;
+}
+.b-xpopup_skin_linux-gnome-dark.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom: var(--xpopup__footer_border-top);
+}
+
+/* Кнопка закрытия */
+.b-xpopup_skin_linux-gnome-dark .b-xpopup__close_type_inside {
+  color: var(--xpopup__close_type_inside);
+}
+
+/* Ошибки */
+.b-xpopup_skin_linux-gnome-dark .b-xpopup-error {
+  border-radius: var(--xpopup_border-radius);
+  background: #3d1e1e;
+  border: 1px solid #6a2c2c;
+  color: #ff9e9a;
+}
+.b-xpopup_skin_linux-gnome-dark .b-xpopup-error a {
+  color: #ff9e9a;
+}
+
+/* Адаптивность */
+/* @media (max-width: 767px) {
+  .b-xpopup_skin_linux-gnome-dark {
+    --xpopup__box_padding: 0px;
+    --xpopup_border-radius: 0px;
+  }
+} */
+
+
+/* ============================================================
+   3.11. SKIN: MACOS-DARK
+        Тёмная версия macos (macOS Dark).
+   ============================================================ */
+.b-xpopup_skin_macos-dark {
+
+  /* --- Переменные --- */
+  --xpopup_border-radius: 12px;
+  --xpopup_background: #28282a;
+  --xpopup_box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 12px 32px rgba(0, 0, 0, 0.55);
+  --xpopup_padding_base: 20px;
+
+  --xpopup__box_padding: 8px;
+
+  --xpopup__header_height: 52px;
+  --xpopup__header_background: #323235;
+  --xpopup__header_color: #f5f5f7;
+  --xpopup__header_border-bottom: 1px solid #48484a;
+  --xpopup__header_font-size: 15px;
+  --xpopup__header_font-weight: 600;
+
+  --xpopup__content_padding: var(--xpopup_padding_base);
+  --xpopup__content_color: #f5f5f7;
+
+  --xpopup__footer_background: #323235;
+  --xpopup__footer_border-top: 1px solid #48484a;
+  --xpopup__footer_color: #f5f5f7;
+
+  --xpopup__close_type_inside: #98989d;
+
+  --xpopup__ico_close_color: #98989d;
+  --xpopup__ico_close_color_outside: #fff;
+  --xpopup__ico_back_color: #0a84ff;
+  --xpopup__ico_actions_color: #98989d;
+  --xpopup__ico_question_color: #98989d;
+  --xpopup__ico_arrow_left_color: #98989d;
+  --xpopup__ico_arrow_right_color: #98989d;
+}
+
+/* Бокс */
+.b-xpopup_skin_macos-dark.b-xpopup__box {
+  padding-top: var(--xpopup__box_padding);
+  padding-bottom: var(--xpopup__box_padding);
+}
+
+/* Контейнер */
+.b-xpopup_skin_macos-dark .b-xpopup__content-container {
+  position: relative;
+  text-align: left;
+  min-width: 200px;
+  border-radius: var(--xpopup_border-radius);
+  box-shadow: var(--xpopup_box-shadow);
+  overflow: hidden;
+  background: var(--xpopup_background);
+}
+
+/* Контент */
+.b-xpopup_skin_macos-dark .b-xpopup__content {
+  background: var(--xpopup_background);
+  padding: var(--xpopup__content_padding);
+  color: var(--xpopup__content_color);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Скругления */
+.b-xpopup_skin_macos-dark.b-xpopup_has-header_true .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+.b-xpopup_skin_macos-dark.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+.b-xpopup_skin_macos-dark .b-xpopup__footer-container {
+  border-radius: 0;
+}
+.b-xpopup_skin_macos-dark.b-xpopup_has-footer_true .b-xpopup__footer-container {
+  border-bottom-left-radius: var(--xpopup_border-radius);
+  border-bottom-right-radius: var(--xpopup_border-radius);
+  overflow: hidden;
+}
+.b-xpopup_skin_macos-dark .b-xpopup__header {
+  border-radius: 0;
+}
+.b-xpopup_skin_macos-dark.b-xpopup_has-header_true .b-xpopup__header {
+  border-top-left-radius: var(--xpopup_border-radius);
+  border-top-right-radius: var(--xpopup_border-radius);
+}
+
+/* Шапка */
+.b-xpopup_skin_macos-dark .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
+  color: var(--xpopup__header_color);
+  font-weight: var(--xpopup__header_font-weight);
+  font-size: var(--xpopup__header_font-size);
+  padding: 0 calc(var(--xpopup_padding_base, 20px) + 30px) 0 var(--xpopup_padding_base, 20px);
+  height: var(--xpopup__header_height);
+  display: flex;
+  align-items: center;
+  line-height: 1.2;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+.b-xpopup_skin_macos-dark .b-xpopup__header a {
+  color: var(--xpopup__header_color);
+}
+.b-xpopup_skin_macos-dark .b-xpopup__header-caption {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-xpopup_skin_macos-dark .b-xpopup__header-subcaption {
+  font-size: 0.75em;
+  font-weight: normal;
+  opacity: 0.7;
+}
+.b-xpopup_skin_macos-dark .b-xpopup__header-icon {
+  font-size: 26px;
+  width: 30px;
+  margin-right: 12px;
+  overflow: hidden;
+  border-radius: 7px;
+  display: inline-flex;
+}
+
+/* Подвал */
+.b-xpopup_skin_macos-dark .b-xpopup__footer {
+  padding: var(--xpopup_padding_base);
+  background: var(--xpopup__footer_background);
+  color: var(--xpopup__footer_color);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 14px;
+}
+.b-xpopup_skin_macos-dark.b-xpopup_has-footer_true .b-xpopup__content {
+  border-bottom: var(--xpopup__footer_border-top);
+}
+
+/* Кнопка закрытия */
+.b-xpopup_skin_macos-dark .b-xpopup__close_type_inside {
+  color: var(--xpopup__close_type_inside);
+}
+
+/* Ошибки */
+.b-xpopup_skin_macos-dark .b-xpopup-error {
+  border-radius: var(--xpopup_border-radius);
+  background: #3b1d20;
+  border: 1px solid #5c2b30;
+  color: #ff8a8a;
+}
+.b-xpopup_skin_macos-dark .b-xpopup-error a {
+  color: #ff8a8a;
+}
+
+/* Адаптивность */
+/* @media (max-width: 767px) {
+  .b-xpopup_skin_macos-dark {
     --xpopup__box_padding: 0px;
     --xpopup_border-radius: 0px;
   }

@@ -37,9 +37,14 @@
       this.defaults = {
         debug: false, // установить true для отладки
         lang: "ru", // Язык интерфейса: 'ru', 'en'
+        // Имя скина, несколько скинов через точку/массив или 'auto' —
+        // автоматический выбор скина под платформу (ios, android -> material3,
+        // windows, linux -> linux-gnome, macos, иначе default)
         skin: "default",
         skinMod: "",
-        darkMode: false, // Автоматически переключает скин на тёмную версию
+        // true — тёмная версия скина; 'auto' — по системной теме
+        // (prefers-color-scheme: dark), в том числе с живым переключением
+        darkMode: false,
         extraClass: "", //позволяет добавить любые доп.классы
         preloader: true,
 

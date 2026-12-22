@@ -83,6 +83,53 @@ function createEnv({
   return { dom, window, $, resizeObservers };
 }
 
+/**
+ * Подменяет window.matchMedia для управления системной темой в тестах.
+ * Возвращает setDark() для эмуляции смены prefers-color-scheme.
+ */
+function installThemeMatchMedia(window, dark = false) {
+  const listeners = new Set();
+  const mq = {
+    matches: dark,
+    media: "(prefers-color-scheme: dark)",
+    addEventListener(type, handler) {
+      if (type === "change") listeners.add(handler);
+    },
+    removeEventListener(type, handler) {
+      if (type === "change") listeners.delete(handler);
+    },
+    addListener(handler) {
+      listeners.add(handler);
+    },
+    removeListener(handler) {
+      listeners.delete(handler);
+    },
+  };
+
+  window.matchMedia = (media) => {
+    if (media === mq.media) return mq;
+    return {
+      matches: false,
+      media,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    };
+  };
+
+  return {
+    mq,
+    setDark(value) {
+      mq.matches = value;
+      Array.from(listeners).forEach((handler) =>
+        handler({ matches: value, media: mq.media }),
+      );
+    },
+    listenerCount: () => listeners.size,
+  };
+}
+
 function stubAnimations(window, { finish = () => Promise.resolve() } = {}) {
   const calls = [];
   window.Element.prototype.animate = function (keyframes, timing) {
@@ -2112,4 +2159,311 @@ test("resizeAnimation skips image windows", () => {
       $.xpopup.close();
     }
   }
+});
+
+test("getPlatform/getSystemSkin detect platforms and map to system skins", () => {
+  const { window, $ } = createEnv({ scripts: CORE_SCRIPTS });
+  const utils = $.xpopup.getUtils();
+
+  const cases = [
+    {
+      name: "iPhone",
+      ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+      platform: "iPhone",
+      touch: 5,
+      expected: ["ios", "ios"],
+    },
+    {
+      name: "iPadOS desktop UA",
+      ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15",
+      platform: "MacIntel",
+      touch: 5,
+      expected: ["ios", "ios"],
+    },
+    {
+      name: "Android",
+      ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
+      platform: "Linux armv8l",
+      touch: 5,
+      expected: ["android", "material3"],
+    },
+    {
+      name: "Windows",
+      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
+      platform: "Win32",
+      touch: 0,
+      expected: ["windows", "windows"],
+    },
+    {
+      name: "Linux",
+      ua: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
+      platform: "Linux x86_64",
+      touch: 0,
+      expected: ["linux", "linux-gnome"],
+    },
+    {
+      name: "macOS",
+      ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15",
+      platform: "MacIntel",
+      touch: 0,
+      expected: ["macos", "macos"],
+    },
+    {
+      name: "Unknown",
+      ua: "CustomBrowser/1.0",
+      platform: "",
+      touch: 0,
+      expected: ["other", "default"],
+    },
+  ];
+
+  for (const item of cases) {
+    Object.defineProperty(window.navigator, "userAgent", {
+      value: item.ua,
+      configurable: true,
+    });
+    Object.defineProperty(window.navigator, "platform", {
+      value: item.platform,
+      configurable: true,
+    });
+    Object.defineProperty(window.navigator, "maxTouchPoints", {
+      value: item.touch,
+      configurable: true,
+    });
+    Object.defineProperty(window.navigator, "userAgentData", {
+      value: undefined,
+      configurable: true,
+    });
+
+    assert.equal(utils.getPlatform(), item.expected[0], item.name);
+    assert.equal(utils.getSystemSkin(), item.expected[1], item.name);
+  }
+});
+
+test("darkMode auto resolves system theme and falls back to light without matchMedia", () => {
+  const { window, $ } = createEnv({ scripts: CORE_SCRIPTS });
+  const utils = $.xpopup.getUtils();
+
+  delete window.matchMedia;
+  assert.equal(utils.prefersDarkMode(), false);
+  assert.equal(utils.resolveDarkMode("auto"), false);
+
+  const theme = installThemeMatchMedia(window, false);
+  assert.equal(utils.resolveDarkMode("auto"), false);
+
+  theme.setDark(true);
+  assert.equal(utils.resolveDarkMode("auto"), true);
+  assert.equal(utils.resolveDarkMode(true), true);
+  assert.equal(utils.resolveDarkMode("true"), true);
+  assert.equal(utils.resolveDarkMode(false), false);
+  assert.equal(utils.resolveDarkMode("false"), false);
+
+  const skins = ["vk", "lite"];
+  const resolved = utils.resolveSkin(skins, true);
+  assert.deepEqual(resolved, ["vk-dark", "lite"]);
+  assert.deepEqual(skins, ["vk", "lite"], "declared skin options are not mutated");
+
+  theme.setDark(false);
+  assert.deepEqual(utils.resolveSkin(skins, "auto"), ["vk", "lite"]);
+  theme.setDark(true);
+  assert.deepEqual(utils.resolveSkin(skins, "auto"), ["vk-dark", "lite"]);
+});
+
+test("darkMode: 'auto' updates open window skin live without reloading content", () => {
+  const {
+    window,
+    $,
+  } = createEnv({
+    body: `<div id="pop-auto" style="display:none"><input id="auto-input" value="init"></div>`,
+  });
+  const theme = installThemeMatchMedia(window, false);
+
+  $.xpopup.open({
+    type: "inline",
+    content: "#pop-auto",
+    skin: "vk",
+    darkMode: "auto",
+    headerCaption: "Auto theme",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  const box = window.document.querySelector(".b-xpopup__box");
+  const content = window.document.querySelector(".b-xpopup__content");
+  const input = window.document.querySelector("#auto-input");
+  input.value = "typed";
+
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), false);
+  assert.equal(box.classList.contains("b-xpopup_skin_vk"), true);
+  assert.equal(theme.listenerCount(), 1);
+
+  theme.setDark(true);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), false);
+  assert.equal(box.classList.contains("b-xpopup_skin_vk"), false);
+  assert.equal(box.classList.contains("b-xpopup_skin_vk-dark"), true);
+  assert.equal(window.document.querySelector(".b-xpopup__content"), content);
+  assert.equal(window.document.querySelector("#auto-input"), input);
+  assert.equal(input.value, "typed");
+
+  theme.setDark(false);
+  assert.equal(box.classList.contains("b-xpopup_skin_vk"), true);
+  assert.equal(box.classList.contains("b-xpopup_skin_vk-dark"), false);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
+
+  $.xpopup.close();
+  assert.equal(theme.listenerCount(), 0, "theme listener is removed on close");
+});
+
+test("skin: 'auto' picks platform skin and falls back to light without matchMedia", () => {
+  const { window, $ } = createEnv();
+  Object.defineProperty(window.navigator, "userAgent", {
+    value:
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
+    configurable: true,
+  });
+  Object.defineProperty(window.navigator, "platform", {
+    value: "Linux x86_64",
+    configurable: true,
+  });
+  Object.defineProperty(window.navigator, "maxTouchPoints", {
+    value: 0,
+    configurable: true,
+  });
+
+  delete window.matchMedia;
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>No matchMedia</div>",
+    skin: "auto",
+    darkMode: "auto",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  let box = window.document.querySelector(".b-xpopup__box");
+  assert.equal(box.classList.contains("b-xpopup_skin_linux-gnome"), true);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
+  $.xpopup.close();
+
+  const theme = installThemeMatchMedia(window, true);
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Dark auto</div>",
+    skin: "auto",
+    darkMode: "auto",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  box = window.document.querySelector(".b-xpopup__box");
+  assert.equal(box.classList.contains("b-xpopup_skin_linux-gnome-dark"), true);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
+
+  theme.setDark(false);
+  assert.equal(box.classList.contains("b-xpopup_skin_linux-gnome"), true);
+  assert.equal(box.classList.contains("b-xpopup_skin_linux-gnome-dark"), false);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
+
+  $.xpopup.close();
+});
+
+test("theme change updates only darkMode: 'auto' boxes", async () => {
+  const { window, $ } = createEnv();
+  const theme = installThemeMatchMedia(window, false);
+  const base = {
+    type: "inline",
+    skin: "vk",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  $.xpopup.open({
+    ...base,
+    boxId: 1,
+    headerCaption: "Explicit light",
+    content: "<div>Explicit light</div>",
+    darkMode: false,
+  });
+  $.xpopup.open({
+    ...base,
+    boxId: 2,
+    headerCaption: "Auto theme",
+    content: "<div>Auto theme</div>",
+    darkMode: "auto",
+  });
+  $.xpopup.open({
+    ...base,
+    boxId: 3,
+    headerCaption: "Explicit dark",
+    content: "<div>Explicit dark</div>",
+    darkMode: true,
+  });
+
+  const boxes = Array.from(window.document.querySelectorAll(".b-xpopup__box"));
+  assert.equal(boxes.length, 3);
+  const boxByText = (text) =>
+    boxes.find((box) => box.textContent.includes(text));
+  const lightBox = boxByText("Explicit light");
+  const autoBox = boxByText("Auto theme");
+  const darkBox = boxByText("Explicit dark");
+
+  assert.equal(lightBox.classList.contains("b-xpopup_skin_vk"), true);
+  assert.equal(autoBox.classList.contains("b-xpopup_skin_vk"), true);
+  assert.equal(darkBox.classList.contains("b-xpopup_skin_vk-dark"), true);
+  assert.equal(theme.listenerCount(), 3);
+
+  theme.setDark(true);
+  assert.equal(lightBox.classList.contains("b-xpopup_skin_vk"), true);
+  assert.equal(lightBox.classList.contains("b-xpopup_dark-mode_false"), true);
+  assert.equal(autoBox.classList.contains("b-xpopup_skin_vk-dark"), true);
+  assert.equal(autoBox.classList.contains("b-xpopup_dark-mode_true"), true);
+  assert.equal(darkBox.classList.contains("b-xpopup_skin_vk-dark"), true);
+
+  theme.setDark(false);
+  assert.equal(darkBox.classList.contains("b-xpopup_skin_vk-dark"), true);
+  assert.equal(darkBox.classList.contains("b-xpopup_dark-mode_true"), true);
+  assert.equal(autoBox.classList.contains("b-xpopup_skin_vk"), true);
+  assert.equal(autoBox.classList.contains("b-xpopup_dark-mode_false"), true);
+
+  $.xpopup.close();
+  await wait(20);
+  assert.equal(theme.listenerCount(), 0);
+});
+
+test("update({ darkMode: false }) restores light skin after darkMode: true", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-update-dark">Content</div>`,
+  });
+
+  const id = $.xpopup.open({
+    type: "inline",
+    content: "#pop-update-dark",
+    skin: "default",
+    darkMode: true,
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  const box = window.document.querySelector(".b-xpopup__box");
+  assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), true);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
+  assert.equal($.xpopup.getWindow(id).opts.skin, "default");
+
+  $.xpopup.update({ darkMode: false });
+  assert.equal(box.classList.contains("b-xpopup_skin_default"), true);
+  assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), false);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
+
+  $.xpopup.update({ darkMode: true });
+  assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), true);
+  assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
+
+  $.xpopup.close();
 });

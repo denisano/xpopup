@@ -255,10 +255,70 @@
       // ОБРАБОТЧИКИ СОБЫТИЙ
       // ===================================================================
       win._bindEventListeners(winData);
+      win._bindThemeChangeListener(winData);
 
       if (xpopupApi.isDebug())
         console.debug("_buildBoxElements:" + winData.boxId + "/ " + winData.id);
     } //_buildBoxElements
+
+    /**
+     * Подписывается на изменение системной темы для текущего бокса.
+     * При смене prefers-color-scheme обновляет классы только у окон
+     * с darkMode: 'auto', без перезагрузки контента.
+     */
+    _bindThemeChangeListener(winData) {
+      const el = this.getStorage().getElements();
+      if (!el || typeof window === "undefined" || !window.matchMedia) return;
+
+      this._unbindThemeChangeListener(el);
+
+      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+      if (!mediaQuery) return;
+
+      const boxId = winData.boxId;
+      const win = this;
+      const handler = function () {
+        const st = win.getStorage();
+        const currentWin = st.getCurrentWindow(boxId);
+        const currentEl = st.getElements(boxId);
+        if (
+          !currentWin ||
+          !currentWin.opts ||
+          currentWin.opts.darkMode !== "auto" ||
+          !currentEl ||
+          !currentEl.$box
+        ) {
+          return;
+        }
+        win._applyResolvedSkinOptions(currentWin.opts);
+        win._applyBoxOptionClasses(currentWin, currentEl);
+      };
+
+      if (typeof mediaQuery.addEventListener === "function") {
+        mediaQuery.addEventListener("change", handler);
+      } else if (typeof mediaQuery.addListener === "function") {
+        mediaQuery.addListener(handler);
+      }
+
+      el._themeMediaQuery = mediaQuery;
+      el._themeChangeHandler = handler;
+    }
+
+    /**
+     * Отписывается от изменения системной темы (при удалении бокса).
+     */
+    _unbindThemeChangeListener(el) {
+      if (!el || !el._themeMediaQuery || !el._themeChangeHandler) return;
+      const mediaQuery = el._themeMediaQuery;
+      const handler = el._themeChangeHandler;
+      if (typeof mediaQuery.removeEventListener === "function") {
+        mediaQuery.removeEventListener("change", handler);
+      } else if (typeof mediaQuery.removeListener === "function") {
+        mediaQuery.removeListener(handler);
+      }
+      el._themeMediaQuery = null;
+      el._themeChangeHandler = null;
+    }
 
     _removeBoxElements(winData) {
       const st = $.xpopup.getStorage();
@@ -268,6 +328,9 @@
         console.debug(
           "_removeBoxElements:" + winData.boxId + "/ " + winData.id,
         );
+
+      // Отписываемся от системной темы
+      this._unbindThemeChangeListener(el);
 
       // Останавливаем незавершённые анимации этого бокса
       this._cancelResizeAnimation(el);
@@ -1388,6 +1451,46 @@
     }
 
     /**
+     * Вычисляет производные классы скина, skinMod и тёмного режима
+     * по исходным опциям o.skin / o.darkMode. Исходные значения не меняются,
+     * поэтому разрешение можно безопасно повторять (update, смена темы).
+     */
+    _applyResolvedSkinOptions(o) {
+      const resolvedDarkMode = xpopupUtils.resolveDarkMode(o.darkMode);
+      const resolvedSkins = xpopupUtils.resolveSkin(o.skin, o.darkMode);
+
+      o.resolvedDarkMode = resolvedDarkMode;
+      o.resolvedSkin = resolvedSkins;
+      o.mainClass =
+        " b-xpopup_type_" +
+        o.type +
+        " b-xpopup_dark-mode_" +
+        (resolvedDarkMode ? "true" : "false");
+
+      o.skinClasses = "";
+      resolvedSkins.forEach(function (skin) {
+        o.skinClasses += " b-xpopup_skin_" + skin + " ";
+      });
+      o.mainClass += o.skinClasses;
+
+      // skinMod — модификаторы через точку или массив
+      o.skinModClasses = "";
+      if (o.skinMod) {
+        const skinMods = Array.isArray(o.skinMod)
+          ? o.skinMod
+          : o.skinMod.split(".");
+        skinMods.forEach(function (skinMod) {
+          o.skinModClasses += " b-xpopup_skinmod_" + skinMod + " ";
+        });
+        o.mainClass += " " + o.skinModClasses;
+      }
+
+      if (o.name) {
+        o.mainClass += " b-xpopup_name_" + o.name;
+      }
+    }
+
+    /**
      * Формирует результирующий объект настроек для открытия текущего окна.
      * В настоящий момент текущим является окно, данные которого в голове стека.
      *
@@ -1481,56 +1584,12 @@
 
       o.mainClass = " b-xpopup_type_" + o.type;
 
-      //Обработаем настройки скина и установим необходимые классы
-      //Возможна передача нескольких скинов, разделенных '.' либо в виде индексированного массива.
-      //В этом случае соответствующие классы скинов будут добавлены в том же порядке.
-      //Примеры:
-      //skin: 'default.default_white.default_white_big'
-      //skin: ['default','default_white','default_big']
-
-      // АВТОМАТИЧЕСКОЕ ПЕРЕКЛЮЧЕНИЕ НА ТЁМНУЮ ВЕРСИЮ СКИНА
-      if (o.darkMode === true || o.darkMode === "true") {
-        // Проверяем, не задан ли уже тёмный скин явно
-        if (o.skin.indexOf("-dark") === -1) {
-          o.skin = o.skin + "-dark";
-        }
-        o.mainClass = " b-xpopup_dark-mode_true";
-      } else {
-        o.mainClass = " b-xpopup_dark-mode_false";
-      }
-
-      const skins = Array.isArray(o.skin) ? o.skin : o.skin.split(".");
-      o.skinClasses = "";
-      // замена $.each на нативный forEach
-      skins.forEach(function (skin, index) {
-        o.skinClasses += " b-xpopup_skin_" + skin + " ";
-      });
-      o.mainClass += o.skinClasses;
-
-      //skinMod
-      if (o.skinMod) {
-        //Если переданы модификаторы скина, то произведем обработку их.
-        //Принцип такой же как был описан для скинов:
-        //  Возможна передача нескольких модификаторов скинов, разделенных '.' либо в виде индексированного массива.
-        //  В этом случае соответствующие классы скинов будут добавлены в том же порядке.
-        //  Примеры:
-        //    skinMod: 'no-borders.centered'
-        //    skinMod: ['no-borders','centered']
-        // замена $.isArray на Array.isArray
-        const skinMods = Array.isArray(o.skinMod)
-          ? o.skinMod
-          : o.skinMod.split(".");
-        o.skinModClasses = "";
-        // замена $.each на нативный forEach
-        skinMods.forEach(function (skinMod, index) {
-          o.skinModClasses += " b-xpopup_skinmod_" + skinMod + " ";
-        });
-        o.mainClass += " " + o.skinModClasses;
-      }
-
-      if (o.name) {
-        o.mainClass += " b-xpopup_name_" + o.name;
-      }
+      // Обработаем настройки скина и установим необходимые классы.
+      // Возможна передача нескольких скинов, разделённых '.', либо массивом.
+      // Токен 'auto' заменяется на системный скин платформы.
+      // Исходные o.skin и o.darkMode не изменяем: 'auto' разрешается при
+      // каждой сборке опций (в том числе при смене системной темы и update()).
+      this._applyResolvedSkinOptions(o);
 
       //Поддержка обработчиков событий окна (пока только boxClosed)
       if (o.eventsCommands) {
@@ -2277,6 +2336,7 @@
         [
           "b-xpopup_skin",
           "b-xpopup_skinmod",
+          "b-xpopup_dark-mode",
           "b-xpopup-option",
           "b-xpopup_type",
           "b-xpopup_name",
@@ -3703,6 +3763,7 @@
             const inheritOpts = [
               "skin",
               "skinMod",
+              "darkMode",
               "boxAnimation",
               "boxAnimationOpen",
               "boxAnimationClose",

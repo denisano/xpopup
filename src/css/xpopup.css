@@ -176,7 +176,7 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 }
 
 /* === Тёмный режим для контента === */
-.b-xpopup_dark-mode-true {
+.b-xpopup_dark-mode_true {
   /* Переменные для контента */
   --xpopup-content-bg: #1a1a2e;
   --xpopup-content-text: #eee;
@@ -187,102 +187,102 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 }
 
 /* Применяем стили к контенту */
-.b-xpopup_dark-mode-true .b-xpopup__content,
-.b-xpopup_dark-mode-true
+.b-xpopup_dark-mode_true .b-xpopup__content,
+.b-xpopup_dark-mode_true
   .b-xpopup__content
   *:not(.b-xpopup-*):not(.btn):not(.form-control) {
   color: var(--xpopup-content-text);
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content {
+.b-xpopup_dark-mode_true .b-xpopup__content {
   background: var(--xpopup-content-bg);
 }
 
 /* Стили для базовых HTML элементов внутри контента */
-.b-xpopup_dark-mode-true .b-xpopup__content h1,
-.b-xpopup_dark-mode-true .b-xpopup__content h2,
-.b-xpopup_dark-mode-true .b-xpopup__content h3,
-.b-xpopup_dark-mode-true .b-xpopup__content h4,
-.b-xpopup_dark-mode-true .b-xpopup__content h5,
-.b-xpopup_dark-mode-true .b-xpopup__content h6 {
+.b-xpopup_dark-mode_true .b-xpopup__content h1,
+.b-xpopup_dark-mode_true .b-xpopup__content h2,
+.b-xpopup_dark-mode_true .b-xpopup__content h3,
+.b-xpopup_dark-mode_true .b-xpopup__content h4,
+.b-xpopup_dark-mode_true .b-xpopup__content h5,
+.b-xpopup_dark-mode_true .b-xpopup__content h6 {
   color: #fff;
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content p,
-.b-xpopup_dark-mode-true .b-xpopup__content li,
-.b-xpopup_dark-mode-true .b-xpopup__content span:not(.badge):not(.btn-text) {
+.b-xpopup_dark-mode_true .b-xpopup__content p,
+.b-xpopup_dark-mode_true .b-xpopup__content li,
+.b-xpopup_dark-mode_true .b-xpopup__content span:not(.badge):not(.btn-text) {
   color: var(--xpopup-content-text);
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content a:not(.btn) {
+.b-xpopup_dark-mode_true .b-xpopup__content a:not(.btn) {
   color: #8ab4f8;
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content a:not(.btn):hover {
+.b-xpopup_dark-mode_true .b-xpopup__content a:not(.btn):hover {
   color: #aec9ff;
 }
 
 /* Стили для форм и полей ввода */
-.b-xpopup_dark-mode-true .b-xpopup__content label {
+.b-xpopup_dark-mode_true .b-xpopup__content label {
   color: #ccc;
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content input,
-.b-xpopup_dark-mode-true .b-xpopup__content select,
-.b-xpopup_dark-mode-true .b-xpopup__content textarea {
+.b-xpopup_dark-mode_true .b-xpopup__content input,
+.b-xpopup_dark-mode_true .b-xpopup__content select,
+.b-xpopup_dark-mode_true .b-xpopup__content textarea {
   background: var(--xpopup-input-bg);
   color: var(--xpopup-input-text);
   border-color: var(--xpopup-input-border);
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content input:focus,
-.b-xpopup_dark-mode-true .b-xpopup__content select:focus,
-.b-xpopup_dark-mode-true .b-xpopup__content textarea:focus {
+.b-xpopup_dark-mode_true .b-xpopup__content input:focus,
+.b-xpopup_dark-mode_true .b-xpopup__content select:focus,
+.b-xpopup_dark-mode_true .b-xpopup__content textarea:focus {
   border-color: #8ab4f8;
   outline: none;
   box-shadow: 0 0 0 2px rgba(138, 180, 248, 0.2);
 }
 
 /* Стили для таблиц */
-.b-xpopup_dark-mode-true .b-xpopup__content table {
+.b-xpopup_dark-mode_true .b-xpopup__content table {
   color: var(--xpopup-content-text);
   border-color: var(--xpopup-content-border);
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content th,
-.b-xpopup_dark-mode-true .b-xpopup__content td {
+.b-xpopup_dark-mode_true .b-xpopup__content th,
+.b-xpopup_dark-mode_true .b-xpopup__content td {
   border-color: var(--xpopup-content-border);
 }
 
 /* Стили для кнопок (не Bootstrap) */
-.b-xpopup_dark-mode-true .b-xpopup__content button:not(.btn) {
+.b-xpopup_dark-mode_true .b-xpopup__content button:not(.btn) {
   background: #2d2d44;
   color: #eee;
   border: 1px solid #444;
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content button:not(.btn):hover {
+.b-xpopup_dark-mode_true .b-xpopup__content button:not(.btn):hover {
   background: #3d3d5c;
 }
 
 /* Стили для превью кода */
-.b-xpopup_dark-mode-true .b-xpopup__content pre,
-.b-xpopup_dark-mode-true .b-xpopup__content code {
+.b-xpopup_dark-mode_true .b-xpopup__content pre,
+.b-xpopup_dark-mode_true .b-xpopup__content code {
   background: #2d2d44;
   color: #e06c75;
   border-color: #444;
 }
 
 /* Стили для карточек и панелей */
-.b-xpopup_dark-mode-true .b-xpopup__content .card,
-.b-xpopup_dark-mode-true .b-xpopup__content .panel,
-.b-xpopup_dark-mode-true .b-xpopup__content .alert {
+.b-xpopup_dark-mode_true .b-xpopup__content .card,
+.b-xpopup_dark-mode_true .b-xpopup__content .panel,
+.b-xpopup_dark-mode_true .b-xpopup__content .alert {
   background: #2d2d44;
   border-color: #444;
   color: var(--xpopup-content-text);
 }
 
-.b-xpopup_dark-mode-true .b-xpopup__content .alert-info {
+.b-xpopup_dark-mode_true .b-xpopup__content .alert-info {
   background: #1a3a4a;
   border-color: #2a5a6a;
   color: #8dd0ff;
