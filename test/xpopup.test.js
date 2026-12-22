@@ -470,6 +470,34 @@ test("gallery follows horizontal trackpad wheel and ignores inertia after commit
   assert.equal(winData._gallery.index, 1);
 });
 
+test("gallery reuses cached image elements when navigating", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  stubAnimations(window);
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const meta = winData._gallery;
+  const gallery = $.xpopup.pluginGet("gallery");
+  const secondImg = meta.cache[meta.items[1].src].img;
+  const firstCachedImg = meta.cache[meta.items[0].src].img;
+
+  gallery.go("right");
+  await wait(20);
+  assert.equal(
+    window.document.querySelector(".b-xpopup-image__img"),
+    secondImg,
+    "preloaded element should be shown without creating a new img",
+  );
+
+  gallery.go("left");
+  await wait(20);
+  assert.equal(
+    window.document.querySelector(".b-xpopup-image__img"),
+    firstCachedImg,
+    "previous frame element should be reused from cache",
+  );
+});
+
 test("gallery horizontal wheel below threshold returns and vertical wheel is ignored", async () => {
   const { window, $ } = createEnv({ body: galleryMarkup(3) });
   stubAnimations(window);
