@@ -175,6 +175,7 @@
             Label__ZoomOut: "Уменьшить",
             Label__Previous: "Предыдущий",
             Label__Next: "Следующий",
+            Label__Window: "Окно",
             Msg__Failed_to_load_Xurl: "Не удалось загрузить: %url",
             Msg__Content_not_found: "Контент не найден",
             Msg__The_image_Xurl_is_not_available:
@@ -195,6 +196,7 @@
             Label__ZoomOut: "Zoom out",
             Label__Previous: "Prev",
             Label__Next: "Next",
+            Label__Window: "Window",
             Msg__Failed_to_load_Xurl: "Failed to load: %url",
             Msg__Content_not_found: "Content not found",
             Msg__The_image_Xurl_is_not_available:

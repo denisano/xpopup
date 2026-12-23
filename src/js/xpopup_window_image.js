@@ -158,17 +158,16 @@
       if (!$btn.length) return;
 
       const winData = this.getStorage().getCurrentWindow();
+      const label = xpopupApi.t(
+        zoomed ? "Label__ZoomOut" : "Label__ZoomIn",
+        null,
+        winData,
+      );
       $btn
         .toggleClass("b-xpopup__image-action_active", !!zoomed)
         .attr("aria-pressed", zoomed ? "true" : "false")
-        .attr(
-          "title",
-          xpopupApi.t(
-            zoomed ? "Label__ZoomOut" : "Label__ZoomIn",
-            null,
-            winData,
-          ),
-        );
+        .attr("aria-label", label)
+        .attr("title", label);
     },
 
     _applyZoomState(el, zoom) {

@@ -276,6 +276,218 @@
     }
 
     // -----------------------------------------------------------------
+    // СТРЕЛКИ НАВИГАЦИИ
+    // -----------------------------------------------------------------
+
+    /**
+     * Создаёт/обновляет обе стрелки и подсветку активного направления.
+     * Вызывается контроллером окна после вставки контента и смены кадра.
+     */
+    syncArrows(winData, el) {
+      if (!winData || !winData.opts || !el) return;
+      this._updateArrow(winData, el, "left");
+      this._updateArrow(winData, el, "right");
+      this._applyArrowHighlight(winData, el);
+    }
+
+    /** Создаёт стрелку нужного направления: галерея или явная опция. */
+    _updateArrow(winData, el, type) {
+      const opts = winData.opts;
+      if (!opts) return;
+
+      let $arrow = null;
+      let arrowData = null;
+      let $arrowTrigger = null;
+      let galleryArrow = null;
+
+      if (opts[type + "ArrowData"]) {
+        arrowData = opts[type + "ArrowData"];
+      } else if (opts[type + "ArrowUrl"]) {
+        arrowData = arrowData || {};
+        arrowData["content"] = opts[type + "ArrowUrl"];
+      } else if (opts[type + "ArrowTrigger"]) {
+        $arrowTrigger = $(opts[type + "ArrowTrigger"]);
+      } else if (opts.type === "image") {
+        // Навигация внутри галереи изображений (локальная карусель)
+        galleryArrow = this.getArrowInfo(winData, type);
+      }
+
+      if (arrowData || $arrowTrigger || galleryArrow) {
+        if (opts[type + "ArrowTitle"]) {
+          if (arrowData || $arrowTrigger) {
+            arrowData = arrowData || {};
+            arrowData.headerCaption = opts[type + "ArrowTitle"];
+          } else if (galleryArrow) {
+            galleryArrow = {
+              direction: galleryArrow.direction,
+              targetIndex: galleryArrow.targetIndex,
+              title: opts[type + "ArrowTitle"],
+            };
+          }
+        }
+
+        const arrowClasses =
+          "b-xpopup__arrow b-xpopup__arrow_" +
+          type +
+          "  b-xpopup-option_close_off";
+        const iconClass =
+          type === "left"
+            ? "b-xpopup-ico_arrow-left"
+            : "b-xpopup-ico_arrow-right";
+        $arrow = $(
+          "<span class='" +
+            arrowClasses +
+            "' >" +
+            "<span class='b-xpopup__arrow-icon'>" +
+            "<span class='b-xpopup-ico " +
+            iconClass +
+            "'></span>" +
+            "</span>" +
+            "</span>",
+        );
+        let arrowTitle = null;
+        if ($arrowTrigger) {
+          arrowTitle = $arrowTrigger.attr("title");
+        } else if (galleryArrow) {
+          arrowTitle = galleryArrow.title;
+        }
+        if (arrowTitle) {
+          $arrow.find(".b-xpopup__arrow-icon").attr("title", arrowTitle);
+        }
+
+        const arrowLabel =
+          ($arrowTrigger && $arrowTrigger.attr("title")) ||
+          xpopupApi.t(
+            type === "left" ? "Label__Previous" : "Label__Next",
+            null,
+            winData,
+          );
+        $arrow.attr({
+          role: "button",
+          tabindex: "0",
+          "aria-label": arrowLabel,
+        });
+
+        if (galleryArrow && !arrowData && !$arrowTrigger) {
+          // Листание галереи: переход в локальной сцене без нового окна
+          $arrow.on("click", function (event) {
+            if (event) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+            const gallery = $.xpopup.pluginGet("gallery");
+            if (gallery && typeof gallery.go === "function") {
+              gallery.go(type);
+            }
+          });
+        } else {
+          // Явные стрелки: открытие следующего окна в цепочке
+          $arrow.on("click", function () {
+            arrowData = arrowData || {};
+
+            // Новый winData наследует пользовательские опции текущего окна.
+            const inheritOpts = [
+              "skin",
+              "skinMod",
+              "darkMode",
+              "boxAnimation",
+              "boxAnimationOpen",
+              "boxAnimationClose",
+              "resizeAnimation",
+              "bgAnimation",
+              "closeBtnType",
+              "closeOnBgClick",
+              "closeOnEsc",
+              "galleryLoop",
+              "imageShareAction",
+              "imageDownloadAction",
+              "imageZoomScale",
+              "imageZoomTrigger",
+              "imageZoomAction",
+              "modal",
+              "preloader",
+              "bodyScrollable",
+              "responsive",
+            ];
+
+            inheritOpts.forEach(function (key) {
+              if (opts[key] !== undefined && arrowData[key] === undefined) {
+                arrowData[key] = opts[key];
+              }
+            });
+
+            arrowData.clickedArrow = type;
+
+            $.xpopup.open(arrowData, $arrowTrigger);
+          });
+        }
+
+        // Подсветка активной стрелки (последнее направление листания)
+        if (opts.clickedArrow === type) {
+          $arrow.addClass("b-xpopup__arrow_active");
+        }
+      }
+
+      // Обновляем стрелку и её контейнер (для image — в $box, чтобы не
+      // анимировалась вместе с контентом при смене кадров)
+      const propName = "$" + type + "Arrow";
+      if (el[propName]) {
+        el[propName].remove();
+      }
+      el[propName] = $arrow;
+
+      if ($arrow) {
+        el.$box.append(el[propName]);
+      }
+    }
+
+    /** Подсвечивает последнюю стрелку/направление листания. */
+    _applyArrowHighlight(winData, el) {
+      if (!el || !el.$box) return;
+      el.$box
+        .removeClass("b-clicked-arrow_left")
+        .removeClass("b-clicked-arrow_right");
+      if (el.$leftArrow) el.$leftArrow.removeClass("b-xpopup__arrow_active");
+      if (el.$rightArrow) el.$rightArrow.removeClass("b-xpopup__arrow_active");
+
+      const direction = winData && winData.opts && winData.opts.clickedArrow;
+      if (!direction) return;
+      el.$box.addClass("b-clicked-arrow_" + direction);
+      if (direction === "left" && el.$leftArrow) {
+        el.$leftArrow.addClass("b-xpopup__arrow_active");
+      } else if (direction === "right" && el.$rightArrow) {
+        el.$rightArrow.addClass("b-xpopup__arrow_active");
+      }
+    }
+
+    /**
+     * Обработка ArrowLeft/ArrowRight: клик по соответствующей стрелке.
+     * Возвращает true, если клавиша обработана (нужно остановить событие).
+     */
+    handleArrowKey(e, el) {
+      if (!e || !el || (e.keyCode !== 37 && e.keyCode !== 39)) return false;
+      const active = document.activeElement;
+      const activeTag = active && active.tagName;
+      if (
+        activeTag === "TEXTAREA" ||
+        activeTag === "INPUT" ||
+        activeTag === "SELECT" ||
+        (active && active.isContentEditable)
+      ) {
+        return false;
+      }
+      if (e.keyCode === 37 && el.$leftArrow) {
+        el.$leftArrow.click();
+        return true;
+      }
+      if (e.keyCode === 39 && el.$rightArrow) {
+        el.$rightArrow.click();
+        return true;
+      }
+      return false;
+    }
+
+    // -----------------------------------------------------------------
     // КЭШ И ПРЕДЗАГРУЗКА
     // -----------------------------------------------------------------
 
@@ -1016,10 +1228,7 @@
         if (this.getNeighborIndex(winData, direction) !== targetIndex) {
           return false;
         }
-        const winCtrl = $.xpopup.getWindowCtrl();
-        if (winCtrl && typeof winCtrl._resetImageZoom === "function") {
-          winCtrl._resetImageZoom(state.el);
-        }
+        this._resetZoomForNavigation(state);
         return this._runTransition(state, targetIndex, direction, 0, false);
       }.bind(this);
 
@@ -1047,6 +1256,14 @@
     // -----------------------------------------------------------------
     // DRAG / СВАЙПЫ
     // -----------------------------------------------------------------
+
+    /** Сбрасывает зум текущего кадра перед переходом в галерее. */
+    _resetZoomForNavigation(state) {
+      const winCtrl = $.xpopup.getWindowCtrl();
+      if (winCtrl && typeof winCtrl._resetImageZoom === "function") {
+        winCtrl._resetImageZoom(state.el);
+      }
+    }
 
     _dragResist(dx, width) {
       const sign = dx < 0 ? -1 : 1;
@@ -1268,13 +1485,15 @@
       // Не даём браузеру прокрутить страницу или запустить свайп истории.
       if (e.cancelable) e.preventDefault();
 
-      // При активном зуме/пинче колесо относится к манипуляции с картинкой.
+      // Горизонтальный жест трекпада листает галерею и при активном зуме
+      // (вертикальный wheel остаётся за зумом картинки). Во время pinch или
+      // активного перетаскивания жест не перехватываем.
       const zoom = state.el._zoom;
       if (
         zoom &&
         (zoom.pinch ||
-          zoom.scale > 1.001 ||
-          (zoom.pointers && zoom.pointers.size > 1))
+          zoom.drag ||
+          (zoom.pointers && zoom.pointers.size > 0))
       ) {
         return;
       }
@@ -1336,6 +1555,7 @@
           const offset = wheel.offset;
           state.wheel = null;
           this._lockWheel(state, sign, now);
+          this._resetZoomForNavigation(state);
           this._runTransition(state, targetIndex, direction, offset, true);
           return;
         }
@@ -1411,9 +1631,11 @@
         if (zoom.pointers && zoom.pointers.size > 1) return;
         if (zoom.blockSwipeUntil && zoom.blockSwipeUntil > Date.now()) return;
       }
-      if (winCtrl && winCtrl._isImageZoomed && winCtrl._isImageZoomed(el)) {
-        return;
-      }
+      const zoomed = !!(
+        winCtrl &&
+        winCtrl._isImageZoomed &&
+        winCtrl._isImageZoomed(el)
+      );
 
       const target = e.target;
       if (
@@ -1439,13 +1661,13 @@
         startY: e.clientY,
         lastX: e.clientX,
         lastY: e.clientY,
-        mode: "pending",
+        mode: zoomed ? "zoom" : "pending",
         direction: null,
         targetIndex: -1,
         offset: 0,
         canCommit: false,
         moved: false,
-        width: this._sceneWidth(state),
+        width: zoomed ? 0 : this._sceneWidth(state),
         requested: {},
       };
       state.drag = drag;
@@ -1479,6 +1701,75 @@
         drag.lastY = moveEvent.clientY;
         const absX = Math.abs(dx);
         const absY = Math.abs(dy);
+
+        if (drag.mode === "zoom") {
+          if (Math.max(absX, absY) < 6) return;
+          if (absY > absX) {
+            drag.mode = "vertical";
+            drag.moved = true;
+            return;
+          }
+          if (zoomState && zoomState.pinch) {
+            drag.mode = "none";
+            return;
+          }
+          if (
+            zoomState &&
+            zoomState.drag &&
+            zoomState.drag.id === moveEvent.pointerId
+          ) {
+            // Пока картинка может панорамироваться — двигаем её. Как только
+            // панорама дошла до края в сторону свайпа, остаток жеста
+            // передаётся галерее для перехода к соседнему кадру.
+            const geom =
+              winCtrl && winCtrl._getZoomGeometry
+                ? winCtrl._getZoomGeometry(zoomState.img)
+                : { baseW: 0, baseH: 0, layerW: 0, layerH: 0 };
+            const maxX = Math.max(
+              0,
+              (geom.baseW * zoomState.scale - geom.layerW) / 2,
+            );
+            const maxY = Math.max(
+              0,
+              (geom.baseH * zoomState.scale - geom.layerH) / 2,
+            );
+            const zdx = moveEvent.clientX - zoomState.drag.startX;
+            const zdy = moveEvent.clientY - zoomState.drag.startY;
+            const candidateX = zoomState.drag.originX + zdx;
+            const candidateY = zoomState.drag.originY + zdy;
+            const clampedX = Math.max(-maxX, Math.min(maxX, candidateX));
+            const clampedY = Math.max(-maxY, Math.min(maxY, candidateY));
+            zoomState.x = clampedX;
+            zoomState.y = clampedY;
+            const overflowX = candidateX - clampedX;
+            if (!overflowX) return;
+
+            const overflowDir = overflowX < 0 ? "right" : "left";
+            if (this.getNeighborIndex(state.winData, overflowDir) === -1) {
+              return;
+            }
+
+            // Завершаем панорамирование и забираем остаток жеста себе.
+            zoomState.drag = null;
+            if (zoomState.img) {
+              zoomState.img.classList.remove("b-xpopup-image__img_dragging");
+            }
+            if (winCtrl && typeof winCtrl._flushZoomApply === "function") {
+              winCtrl._flushZoomApply(state.el, zoomState);
+            }
+            drag.startX = moveEvent.clientX - overflowX;
+            drag.mode = "horizontal";
+            drag.moved = true;
+            if (moveEvent.cancelable) moveEvent.preventDefault();
+            this._updateDrag(state, overflowX, 0, drag);
+            return;
+          }
+          // Зум активен, но перетаскивание началось не по картинке —
+          // листаем как обычно.
+          drag.startX = moveEvent.clientX - dx;
+          drag.mode = "horizontal";
+          drag.moved = true;
+        }
 
         if (drag.mode === "pending") {
           if (Math.max(absX, absY) < 6) return;
@@ -1588,6 +1879,7 @@
           absX >= threshold &&
           Math.abs(dx) >= threshold
         ) {
+          this._resetZoomForNavigation(state);
           this._runTransition(
             state,
             drag.targetIndex,

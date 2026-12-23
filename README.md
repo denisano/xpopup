@@ -9,7 +9,7 @@
 ## ✨ Возможности
 
 ### 🎯 Типы контента
-- **Изображения** — галерея с предзагрузкой, свайпами (включая горизонтальный жест двумя пальцами на трекпаде), зумом (по клику/двойному клику или отключаемый, 2×/3×, кнопка-лупа, колесо/pinch, панорамирование), каруселью
+- **Изображения** — галерея с предзагрузкой, свайпами (включая горизонтальный жест двумя пальцами на трекпаде и листание при активном зуме после панорамирования до края), зумом (по клику/двойному клику или отключаемый, 2×/3×, кнопка-лупа, колесо/pinch, панорамирование), каруселью
 - **AJAX** — загрузка контента через AJAX с индикацией и обработкой ошибок
 - **Inline** — скрытый HTML на странице
 - **Iframe** — внешние страницы, видео, карты
@@ -73,13 +73,15 @@
 
 <!-- Порядок важен: jquery.xpopup.js должен загружаться первым,
      xpopup_utils.js — до xpopup_window_ctrl.js и xpopup_types.js,
-     xpopup_window_image.js и xpopup_window_ui.js — mixin'ы контроллера окна до xpopup_window_ctrl.js,
+     xpopup_window_image.js, xpopup_window_ui.js, xpopup_window_size.js и xpopup_window_anim.js — mixin'ы контроллера окна до xpopup_window_ctrl.js,
      xpopup_gallery.js — между xpopup_window_ctrl.js и xpopup_types.js -->
 <script src="xpopup/src/js/jquery.xpopup.js"></script>
 <script src="xpopup/src/js/xpopup_utils.js"></script>
 <script src="xpopup/src/js/xpopup_storage.js"></script>
 <script src="xpopup/src/js/xpopup_window_image.js"></script>
 <script src="xpopup/src/js/xpopup_window_ui.js"></script>
+<script src="xpopup/src/js/xpopup_window_size.js"></script>
+<script src="xpopup/src/js/xpopup_window_anim.js"></script>
 <script src="xpopup/src/js/xpopup_window_ctrl.js"></script>
 <script src="xpopup/src/js/xpopup_gallery.js"></script>
 <script src="xpopup/src/js/xpopup_types.js"></script>
@@ -173,9 +175,11 @@ xpopup/
 │       ├── xpopup_utils.js     # Утилиты
 │       ├── xpopup_storage.js   # Управление состоянием
 │       ├── xpopup_window_image.js # Mixin: зум изображений и жесты
-│       ├── xpopup_window_ui.js # Mixin: шапка, подвал, стрелки
-│       ├── xpopup_window_ctrl.js # Рендеринг, анимации, жизненный цикл окон
-│       ├── xpopup_gallery.js  # Карусель галереи изображений
+│       ├── xpopup_window_ui.js # Mixin: шапка и подвал
+│       ├── xpopup_window_size.js # Mixin: размеры окна и resize-анимации
+│       ├── xpopup_window_anim.js # Mixin: анимации бокса и фона
+│       ├── xpopup_window_ctrl.js # Рендеринг, доступность, жизненный цикл окон
+│       ├── xpopup_gallery.js  # Карусель галереи изображений и стрелки
 │       ├── xpopup_types.js     # Плагины контента
 │       └── xpopup_autorun.js   # Автооткрытие по data-атрибутам и хэшу
 ├── dist/                        # Минифицированные сборки (build_dist.sh)

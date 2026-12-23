@@ -16,6 +16,8 @@ const FULL_SCRIPTS = [
   ...CORE_SCRIPTS,
   "xpopup_window_image.js",
   "xpopup_window_ui.js",
+  "xpopup_window_size.js",
+  "xpopup_window_anim.js",
   "xpopup_window_ctrl.js",
   "xpopup_gallery.js",
   "xpopup_types.js",
@@ -340,6 +342,96 @@ test("gallery preload cache and timer are cleared on close", async () => {
   await wait(650);
   assert.equal(meta.cache, null);
   assert.equal(meta.preloadTimer, null);
+});
+
+test("closing cancels pending size frames and gallery wheel state", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+
+  // Начинаем wheel-жест, не дожидаясь его завершения.
+  img.dispatchEvent(wheelEvent(window, 20));
+  assert.ok(state.wheel, "wheel gesture should be active");
+  assert.ok(state._wheelFinishTimer, "wheel settle timer should be scheduled");
+
+  // Планируем кадры пересчёта размеров и sticky header.
+  window.dispatchEvent(new window.Event("resize"));
+  el.$box.trigger("scroll");
+  assert.ok(el._sizeRaf, "resize should schedule a size frame");
+  assert.ok(el._scrollRaf, "scroll should schedule a sticky-header frame");
+
+  $.xpopup.close();
+
+  assert.equal(el._sizeRaf, null);
+  assert.equal(el._scrollRaf, null);
+  assert.equal(el._resizeObserver, null);
+  assert.equal(state._wheelFinishTimer, null);
+  assert.equal(el._galleryScene, null);
+  assert.equal(winData._gallery, null);
+
+  // Запоздалые кадры/таймеры после закрытия ничего не меняют.
+  await new Promise((resolve) =>
+    window.requestAnimationFrame(() => resolve()),
+  );
+  await wait(160);
+  assert.equal(winData._gallery, null);
+  assert.equal(el._galleryScene, null);
+});
+
+test("closing during gallery drag removes window drag listeners", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const added = [];
+  const removed = [];
+  for (const [method, log] of [
+    ["addEventListener", added],
+    ["removeEventListener", removed],
+  ]) {
+    const original = window[method].bind(window);
+    window[method] = (type, handler, options) => {
+      if (type.indexOf("pointer") === 0) log.push({ type, handler });
+      return original(type, handler, options);
+    };
+  }
+
+  img.dispatchEvent(
+    pointerEvent(window, "pointerdown", {
+      x: 300,
+      y: 200,
+      pointerType: "mouse",
+    }),
+  );
+  img.dispatchEvent(
+    pointerEvent(window, "pointermove", {
+      x: 250,
+      y: 200,
+      pointerType: "mouse",
+    }),
+  );
+  assert.ok(state.drag, "drag should be active");
+
+  $.xpopup.close();
+
+  assert.equal(state._dragMoveHandler, null);
+  assert.equal(el._galleryScene, null);
+  assert.equal(winData._gallery, null);
+  for (const item of added) {
+    assert.ok(
+      removed.some(
+        (entry) => entry.type === item.type && entry.handler === item.handler,
+      ),
+      "window " + item.type + " listener should be removed on close",
+    );
+  }
 });
 
 test("image gallery navigates smoothly in a single window with arrows, keyboard and queue", async () => {
@@ -1058,6 +1150,26 @@ test("single image gallery has no arrows or counter and ignores navigation", () 
   assert.equal(window.document.querySelectorAll(".b-xpopup-image__slide").length, 1);
 });
 
+test("gallery arrows expose accessible button semantics and keyboard activation", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const left = $(".b-xpopup__arrow_left");
+  const right = $(".b-xpopup__arrow_right");
+  assert.equal(left.attr("role"), "button");
+  assert.equal(left.attr("tabindex"), "0");
+  assert.equal(left.attr("aria-label"), "Предыдущий");
+  assert.equal(right.attr("role"), "button");
+  assert.equal(right.attr("tabindex"), "0");
+  assert.equal(right.attr("aria-label"), "Следующий");
+
+  right.trigger($.Event("keydown", { keyCode: 13 }));
+  await wait(20);
+  assert.equal(winData._gallery.index, 1);
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+});
+
 test("explicit leftArrowData still opens a chained window for regular popups", () => {
   const { $ } = createEnv({
     body: `<div id="one" style="display:none">One</div><div id="two" style="display:none">Two</div>`,
@@ -1148,6 +1260,200 @@ test("autorun closes popup when navigating back past xpopup hash", async () => {
     "back to non-xpopup hash closes popup",
   );
   window.close();
+});
+
+test("focus moves into popup and returns to trigger on close", () => {
+  const { window, $ } = createEnv({
+    body: '<button id="focus-trigger">Open</button>',
+  });
+  const trigger = window.document.getElementById("focus-trigger");
+  trigger.focus();
+  assert.equal(window.document.activeElement, trigger);
+
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Focus content</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  const box = window.document.querySelector(".b-xpopup__box");
+  assert.equal(window.document.activeElement, box);
+
+  $.xpopup.close();
+  assert.equal(window.document.activeElement, trigger);
+});
+
+test("closing does not steal focus moved outside popup", () => {
+  const { window, $ } = createEnv({
+    body: '<button id="focus-trigger">Open</button><input id="outside-input">',
+  });
+  const trigger = window.document.getElementById("focus-trigger");
+  const outside = window.document.getElementById("outside-input");
+  trigger.focus();
+
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Focus content</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  outside.focus();
+  assert.equal(window.document.activeElement, outside);
+
+  $.xpopup.close();
+  assert.equal(window.document.activeElement, outside);
+});
+
+test("dialog exposes ARIA role, name and keyboard-operable controls", () => {
+  const { window, $ } = createEnv({
+    body: '<button id="aria-trigger" title="Триггер">Open</button>',
+  });
+
+  $.xpopup.open(
+    {
+      type: "inline",
+      content: "<div>ARIA content</div>",
+      headerCaption: "Заголовок окна",
+      headerActions: [{ title: "Пункт", url: "#action" }],
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    },
+    window.document.getElementById("aria-trigger"),
+  );
+
+  const doc = window.document;
+  const box = doc.querySelector(".b-xpopup__box");
+  const bg = doc.querySelector(".b-xpopup__bg");
+  assert.equal(box.getAttribute("role"), "dialog");
+  assert.equal(box.getAttribute("aria-modal"), "true");
+  assert.equal(box.getAttribute("tabindex"), "-1");
+  assert.equal(bg.getAttribute("aria-hidden"), "true");
+
+  const caption = box.querySelector(".b-xpopup__header-caption");
+  assert.ok(caption);
+  assert.ok(caption.id, "caption should get an id for aria-labelledby");
+  assert.equal(box.getAttribute("aria-labelledby"), caption.id);
+  assert.equal(box.getAttribute("aria-label"), null);
+  assert.equal(doc.getElementById(caption.id), caption);
+  assert.equal(caption.textContent, "Заголовок окна");
+
+  const close = box.querySelector(".b-xpopup__close");
+  assert.equal(close.getAttribute("role"), "button");
+  assert.equal(close.getAttribute("tabindex"), "0");
+  assert.equal(close.getAttribute("aria-label"), "Закрыть");
+
+  const toggler = box.querySelector(".b-xpopup__header-actions-toggler");
+  assert.equal(toggler.getAttribute("role"), "button");
+  assert.equal(toggler.getAttribute("tabindex"), "0");
+  assert.equal(toggler.getAttribute("aria-expanded"), "false");
+  assert.equal(toggler.getAttribute("aria-label"), "Действия");
+  $(toggler).trigger("click");
+  assert.equal(toggler.getAttribute("aria-expanded"), "true");
+  $(toggler).trigger("click");
+  assert.equal(toggler.getAttribute("aria-expanded"), "false");
+
+  // Enter на кастомной кнопке закрытия закрывает окно
+  $(close).trigger($.Event("keydown", { keyCode: 13 }));
+  assert.equal($.xpopup.isOpen(), false);
+});
+
+test("Space activates role=button links while Enter stays native", () => {
+  const { window, $ } = createEnv();
+  $.xpopup.open({
+    type: "inline",
+    content:
+      '<a id="aria-link-btn" href="javascript:void(0);" role="button">Action</a>',
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  const doc = window.document;
+  const link = doc.getElementById("aria-link-btn");
+  let clicks = 0;
+  $(link).on("click", () => clicks++);
+
+  const enterEvent = $.Event("keydown", { keyCode: 13 });
+  $(link).trigger(enterEvent);
+  assert.equal(enterEvent.isDefaultPrevented(), false);
+  assert.equal(clicks, 0);
+
+  const spaceEvent = $.Event("keydown", { keyCode: 32 });
+  $(link).trigger(spaceEvent);
+  assert.equal(spaceEvent.isDefaultPrevented(), true);
+  assert.equal(clicks, 1);
+  $.xpopup.close();
+});
+
+test("dialog accessible name follows header caption and trigger fallback", () => {
+  const { window, $ } = createEnv({
+    body: '<button id="aria-fallback" title="Заголовок триггера">Open</button>',
+  });
+  const trigger = window.document.getElementById("aria-fallback");
+
+  $.xpopup.open(
+    {
+      type: "inline",
+      content: "<div>Body</div>",
+      headerCaption: "Первый заголовок",
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    },
+    trigger,
+  );
+
+  const box = window.document.querySelector(".b-xpopup__box");
+  const firstCaption = box.querySelector(".b-xpopup__header-caption");
+  const firstId = firstCaption.id;
+  assert.ok(firstId);
+
+  $.xpopup.update({ headerCaption: "Второй заголовок" });
+  const secondCaption = box.querySelector(".b-xpopup__header-caption");
+  assert.equal(secondCaption.textContent, "Второй заголовок");
+  assert.equal(box.getAttribute("aria-labelledby"), secondCaption.id);
+  assert.notEqual(secondCaption.id, firstId);
+  $.xpopup.close();
+
+  // Без видимого заголовка имя берётся из title/aria-label триггера
+  $.xpopup.open(
+    {
+      type: "inline",
+      content: "<div>Body</div>",
+      headerCaption: "Скрытый заголовок",
+      headerHide: true,
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    },
+    trigger,
+  );
+  const hiddenBox = window.document.querySelector(".b-xpopup__box");
+  assert.equal(hiddenBox.getAttribute("aria-labelledby"), null);
+  assert.equal(
+    hiddenBox.getAttribute("aria-label"),
+    "Скрытый заголовок",
+    "headerCaption should be used as a text label when header is hidden",
+  );
+  $.xpopup.update({ headerCaption: "" });
+  assert.equal(
+    hiddenBox.getAttribute("aria-label"),
+    "Заголовок триггера",
+  );
+  $.xpopup.close();
+});
+
+test("focus-visible styles are defined for dialog controls", () => {
+  const css = fs.readFileSync(
+    path.join(ROOT, "src", "css", "xpopup.css"),
+    "utf8",
+  );
+  assert.match(css, /--xpopup_focus_ring/);
+  assert.match(css, /\.b-xpopup__close:focus-visible/);
+  assert.match(css, /\.b-xpopup__arrow:focus-visible/);
+  assert.match(css, /\.b-xpopup__header-actions-toggler:focus-visible/);
 });
 
 test("open() returns window id and window getters expose winData", () => {
@@ -1828,6 +2134,76 @@ test("box opening animation works for independent boxes", () => {
   assert.equal(boxAnimations[1].timing.duration, 300);
 
   $.xpopup.close();
+});
+
+test("independent boxes keep separate focus and close one by one", () => {
+  const { window, $ } = createEnv({
+    body: '<button id="box-trigger-1">One</button><button id="box-trigger-2">Two</button>',
+  });
+  const doc = window.document;
+  const trigger1 = doc.getElementById("box-trigger-1");
+  const trigger2 = doc.getElementById("box-trigger-2");
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  trigger1.focus();
+  $.xpopup.open(
+    {
+      ...base,
+      boxId: 1,
+      content: "<div>Box one</div>",
+      headerCaption: "One",
+    },
+    trigger1,
+  );
+  const box1 = Array.from(doc.querySelectorAll(".b-xpopup__box")).find(
+    (box) => box.textContent.includes("Box one"),
+  );
+  assert.ok(box1);
+  assert.equal(box1.getAttribute("role"), "dialog");
+  assert.equal(doc.activeElement, box1);
+
+  trigger2.focus();
+  $.xpopup.open(
+    {
+      ...base,
+      boxId: 2,
+      content: "<div>Box two</div>",
+      headerCaption: "Two",
+    },
+    trigger2,
+  );
+  const boxes = Array.from(doc.querySelectorAll(".b-xpopup__box"));
+  const box2 = boxes.find((box) => box.textContent.includes("Box two"));
+  assert.equal(boxes.length, 2);
+  assert.ok(box2);
+  assert.notEqual(box1, box2);
+  assert.equal(doc.activeElement, box2);
+  assert.equal(
+    doc.getElementById(
+      box2.getAttribute("aria-labelledby"),
+    ).textContent,
+    "Two",
+  );
+
+  // Закрываем активный второй бокс: первый остаётся и сохраняет свои данные.
+  $.xpopup.close("box");
+  assert.equal(doc.querySelectorAll(".b-xpopup__box").length, 1);
+  assert.equal(doc.activeElement, trigger2);
+  assert.equal($.xpopup.isOpen(), true);
+  assert.equal($.xpopup.getCurrentWindow().opts.headerCaption, "One");
+
+  // Фокус снова внутри первого бокса — закрытие возвращает его первому триггеру.
+  box1.focus();
+  assert.equal(doc.activeElement, box1);
+  $.xpopup.close("box");
+  assert.equal(doc.querySelectorAll(".b-xpopup__box").length, 0);
+  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(doc.activeElement, trigger1);
 });
 
 test("prefers-reduced-motion disables opening and resize animations", () => {
@@ -2703,6 +3079,86 @@ test("image zoom caches geometry, coalesces drag frames and flushes on pointerup
   $.xpopup.getWindowCtrl()._refreshImageZoom();
   assert.equal(rectCalls, 2);
   assert.notEqual(img._xpopupZoomGeometry, firstGeom);
+});
+
+test("zoomed gallery swipe pans image and navigates after reaching horizontal edge", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const winCtrl = $.xpopup.getWindowCtrl();
+  const layer =
+    img.closest(".b-xpopup-image__anim-layer") || img.parentElement;
+
+  layer.getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 100,
+    right: 200,
+    bottom: 100,
+  });
+  Object.defineProperty(img, "offsetWidth", {
+    value: 300,
+    configurable: true,
+  });
+  Object.defineProperty(img, "offsetHeight", {
+    value: 200,
+    configurable: true,
+  });
+
+  winCtrl._zoomTo(el, img, 2, 100, 50);
+  assert.equal(el._zoom.scale, 2);
+
+  img.dispatchEvent(
+    pointerEvent(window, "pointerdown", { x: 600, y: 300 }),
+  );
+  // Первые 200px уходят на панорамирование до левого края картинки.
+  img.dispatchEvent(pointerEvent(window, "pointermove", { x: 400, y: 300 }));
+  assert.equal(el._zoom.x, -200);
+  assert.equal(state.slide.style.transform, "");
+  assert.equal(state.drag.mode, "zoom");
+
+  // Остаток жеста за краем панорамы начинает листание галереи.
+  img.dispatchEvent(pointerEvent(window, "pointermove", { x: 340, y: 300 }));
+  assert.equal(state.drag.mode, "horizontal");
+  assert.equal(state.slide.style.transform, "translate3d(-60px, 0px, 0px)");
+
+  img.dispatchEvent(pointerEvent(window, "pointerup", { x: 340, y: 300 }));
+  await wait(20);
+
+  assert.equal(winData._gallery.index, 1);
+  assert.equal(el._zoom.scale, 1, "zoom resets on gallery navigation");
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
+});
+
+test("gallery horizontal wheel navigates while image is zoomed", async () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(3) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const state = el._galleryScene;
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const winCtrl = $.xpopup.getWindowCtrl();
+
+  winCtrl._zoomTo(el, img, 2);
+  assert.equal(el._zoom.scale, 2);
+
+  img.dispatchEvent(wheelEvent(window, 50));
+  assert.ok(state.wheel, "horizontal wheel starts gallery gesture while zoomed");
+  assert.equal(state.slide.style.transform, "translate3d(-50px, 0px, 0px)");
+
+  img.dispatchEvent(wheelEvent(window, 80));
+  assert.equal(state.wheel, null);
+  await wait(20);
+
+  assert.equal(winData._gallery.index, 1);
+  assert.equal(el._zoom.scale, 1, "zoom resets on wheel navigation");
+  assert.equal($(".b-xpopup__image-title").text(), "Image 2");
 });
 
 test("sticky header scroll updates are coalesced into one animation frame", async () => {

@@ -9,66 +9,11 @@
   let _windowSeq = 0; //порядковый номер для генерации уникальных id окон
   let _eventSeq = 0; //уникальный namespace глобальных обработчиков каждого бокса
   let _fetchSeq = 0; //поколение загрузки контента для отсечения устаревших колбэков
+  let _dialogTitleSeq = 0; //уникальные id заголовков для aria-labelledby
 
-  // Анимация изменения размеров окна (update/цепочки/смена опций)
-  const RESIZE_ANIMATION_DURATION = 280;
-  const RESIZE_ANIMATION_EASING = "cubic-bezier(0.2, 0, 0, 1)";
-  const RESIZE_ANIMATION_MIN_DELTA = 1; // px: меньшие изменения не анимируем
-
-  function _prefersReducedMotion() {
-    return !!(
-      window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    );
-  }
-
-  function _cancelWaapi(animation) {
-    if (animation && typeof animation.cancel === "function") {
-      try {
-        animation.cancel();
-      } catch (e) {
-        /* анимация уже завершена или недоступна */
-      }
-    }
-  }
-
-  /** Текущее CSS-значение top (в px) с учётом активной WAAPI-анимации. */
-  function _getContainerTop(container) {
-    const top = parseFloat(window.getComputedStyle(container).top);
-    return Number.isFinite(top) ? top : 0;
-  }
-
-  /**
-   * Запускает WAAPI-анимацию элемента, отменяя предыдущую собственную
-   * анимацию этого слота. Возвращает объект Animation либо null.
-   */
-  function _startWaapi(el, key, target, keyframes, timing) {
-    _cancelWaapi(el[key]);
-    el[key] = null;
-
-    if (!target || typeof target.animate !== "function") {
-      return null;
-    }
-
-    let animation;
-    try {
-      animation = target.animate(keyframes, timing);
-    } catch (e) {
-      return null;
-    }
-
-    el[key] = animation;
-    const finished = animation && animation.finished;
-    if (finished && typeof finished.then === "function") {
-      // Держим ссылку актуальной. Обработчик также помечает Promise как
-      // обработанный, чтобы отмена не давала unhandled rejection.
-      const clear = function () {
-        if (el[key] === animation) el[key] = null;
-      };
-      finished.then(clear, clear);
-    }
-    return animation;
-  }
+  // Хелпер отмены WAAPI-анимации определён в xpopup_window_size.js.
+  // Нужен при удалении бокса, когда его анимации уже не имеют смысла.
+  const { cancelWaapi: _cancelWaapi } = $.xpopup._windowCtrlAnim;
 
   /** Сравнивает id, допуская числовое и строковое представление одного значения. */
   function _isSameId(a, b) {
@@ -83,14 +28,103 @@
     return Object.prototype.hasOwnProperty.call(obj, key);
   }
 
+  /** Фокусирует элемент, не вызывая прокрутку к нему. */
+  function _focusWithoutScroll(el) {
+    if (!el || typeof el.focus !== "function" || !el.isConnected) return false;
+    try {
+      el.focus({ preventScroll: true });
+    } catch (e) {
+      try {
+        el.focus();
+      } catch (e2) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * Public functions
    */
   class XpopupWindowCtrl {
+    /**
+     * Синхронизирует доступное имя диалога (role="dialog") с текущей
+     * шапкой/заголовком. Если видимого заголовка нет — использует
+     * заголовок изображения/триггера или запасную подпись "Окно".
+     */
+    _syncDialogAria(winData, el) {
+      if (!el || !el.$box || !el.$box.length) return;
+      const $box = el.$box;
+      const $caption = $box.find(".b-xpopup__header-caption").first();
+      const captionText = $caption.length
+        ? String($caption.text() || "").trim()
+        : "";
+
+      if ($caption.length && captionText) {
+        let titleId = $caption.attr("id");
+        if (!titleId) {
+          titleId = "b-xpopup-dialog-title-" + ++_dialogTitleSeq;
+          $caption.attr("id", titleId);
+        }
+        $box.attr("aria-labelledby", titleId);
+        $box.removeAttr("aria-label");
+        return;
+      }
+
+      let label = "";
+      const $imageTitle = $box.find(".b-xpopup__image-title").first();
+      if ($imageTitle.length) {
+        label = String($imageTitle.text() || "").trim();
+      }
+      if (!label && winData && winData.opts) {
+        const caption = winData.opts.headerCaption;
+        if (
+          typeof caption === "string" &&
+          !winData.opts.headerCaptionIsSelector
+        ) {
+          // headerCaption может содержать HTML — извлекаем только текст.
+          const div = document.createElement("div");
+          div.innerHTML = caption;
+          label = String(div.textContent || "").trim();
+        }
+      }
+      if (!label && winData && winData.triggerEl) {
+        const trigger = winData.triggerEl;
+        label = String(
+          (trigger.getAttribute &&
+            (trigger.getAttribute("aria-label") ||
+              trigger.getAttribute("title"))) ||
+            "",
+        ).trim();
+      }
+      if (!label && winData && winData.opts) {
+        label = xpopupApi.t("Label__Window", null, winData);
+      }
+      $box.removeAttr("aria-labelledby");
+      if (label) {
+        $box.attr("aria-label", label);
+      } else {
+        $box.removeAttr("aria-label");
+      }
+    }
+
     _buildBoxElements(winData) {
       const win = this;
       const st = this.getStorage();
       const el = st.getElements();
+
+      // Запоминаем элемент, которому вернём фокус после закрытия бокса.
+      // Если бокс пересобирается с фокусом внутри, сохраняем прежнюю цель.
+      if (!el._returnFocus) {
+        const active = document.activeElement;
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement
+        ) {
+          el._returnFocus = active;
+        }
+      }
 
       if (el.$box) {
         this._removeBoxElements(winData);
@@ -100,13 +134,17 @@
       // закрытие одного бокса не должно снимать подписки остальных.
       el._eventNs = ".xpopup_box_" + ++_eventSeq;
 
-      el.$bg = win._getEl(
-        "b-xpopup b-xpopup__bg b-xpopup__bg_box-id_" + winData.boxId,
-      );
+      el.$bg = win
+        ._getEl("b-xpopup b-xpopup__bg b-xpopup__bg_box-id_" + winData.boxId)
+        .attr("aria-hidden", "true");
 
       el.$box = win
         ._getEl("b-xpopup b-xpopup__box b-xpopup__box_box-id_" + winData.boxId)
-        .attr("tabindex", -1);
+        .attr({
+          tabindex: -1,
+          role: "dialog",
+          "aria-modal": "true",
+        });
 
       el.$boxAndBg = el.$box.add(el.$bg);
       el.$container = win._getEl("b-xpopup__content-container", el.$box);
@@ -263,6 +301,8 @@
       win._bindEventListeners(winData);
       win._bindThemeChangeListener(winData);
 
+      win._syncDialogAria(winData, el);
+
       if (xpopupApi.isDebug())
         console.debug("_buildBoxElements:" + winData.boxId + "/ " + winData.id);
     } //_buildBoxElements
@@ -394,48 +434,6 @@
       }
     }
 
-    /**
-     * Плановый пересчёт размеров бокса в одном кадре.
-     * Объединяет resize окна и уведомления ResizeObserver, чтобы не
-     * выполнять двойную работу и не чередовать чтения/записи layout.
-     */
-    _scheduleSizeUpdate(el, fromWindowResize) {
-      if (!el) return;
-      if (fromWindowResize) {
-        el._resizeWindowPending = true;
-      }
-      if (el._sizeRaf) return;
-
-      const win = this;
-      el._sizeRaf = requestAnimationFrame(function () {
-        el._sizeRaf = null;
-        const fromWindow = !!el._resizeWindowPending;
-        el._resizeWindowPending = false;
-
-        if (
-          !el.$box ||
-          !el.$box[0] ||
-          !el.$box[0].isConnected ||
-          !el.$container ||
-          !el.$container[0]
-        ) {
-          return;
-        }
-
-        if (fromWindow) {
-          // При ресайзе окна браузера размеры пересчитываются мгновенно:
-          // прерываем плавную анимацию, чтобы не спорить с новым layout.
-          win._cancelResizeAnimation(el);
-          // Сначала компенсация скроллбара, затем замеры — чтобы геометрия
-          // окна и зума считалась по финальной ширине.
-          win._applyScrollbarCompensation();
-          win._updateBoxSize();
-        } else {
-          win._updateBoxSize();
-        }
-      });
-    }
-
     _bindEventListeners(winData) {
       const st = $.xpopup.getStorage();
       const el = st.getElements();
@@ -482,28 +480,48 @@
 
         // Навигация стрелками нужна только для галереи и без фокуса в поле ввода
         if (e.keyCode !== 37 && e.keyCode !== 39) return;
-        const active = document.activeElement;
-        const activeTag = active && active.tagName;
+        const gallery = $.xpopup.pluginGet("gallery");
         if (
-          activeTag === "TEXTAREA" ||
-          activeTag === "INPUT" ||
-          activeTag === "SELECT"
+          gallery &&
+          typeof gallery.handleArrowKey === "function" &&
+          gallery.handleArrowKey(e, curEl)
+        ) {
+          e.stopImmediatePropagation();
+          return false;
+        }
+      });
+
+      // Клавиатурная активация кастомных кнопок (span/div с role="button")
+      el.$box.on("keydown" + $.xpopup.EVENT_NS, function (e) {
+        if (e.keyCode !== 13 && e.keyCode !== 32) return;
+        const target = e.target;
+        if (!target || target.isContentEditable) return;
+        const tag = target.tagName;
+        if (
+          tag === "BUTTON" ||
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT"
         ) {
           return;
         }
-
-        if (e.keyCode === 37 && curEl.$leftArrow) {
-          // Стрелка влево — предыдущее изображение
-          curEl.$leftArrow.click();
-          e.stopImmediatePropagation();
-          return false;
+        if (tag === "A") {
+          // Enter на ссылке обрабатывается нативно; Space нужен только
+          // для элементов с role="button".
+          if (e.keyCode !== 32 || target.getAttribute("role") !== "button") {
+            return;
+          }
         }
-        if (e.keyCode === 39 && curEl.$rightArrow) {
-          // Стрелка вправо — следующее изображение
-          curEl.$rightArrow.click();
-          e.stopImmediatePropagation();
-          return false;
+        const $btn = $(target).closest(
+          ".b-xpopup__close, .b-xpopup__arrow, .b-xpopup__header-actions-toggler, .b-xpopup-action, [role='button']",
+        );
+        if (!$btn.length || !el.$box[0].contains($btn[0])) return;
+        e.preventDefault();
+        if ($btn.hasClass("b-xpopup__close")) {
+          win.close();
+          return;
         }
+        $btn.trigger("click");
       });
 
       // ===================================================================
@@ -521,7 +539,15 @@
       el.$boxAndBg.on("click" + $.xpopup.EVENT_NS, function (e) {
         // Закрываем меню действий в шапке при клике вне его
         if (!$(e.target).closest(".b-xpopup__header-actions-toggler").length) {
-          el.$box.find(".b-xpopup__header-actions-items:visible").hide();
+          const $openActions = el.$box.find(
+            ".b-xpopup__header-actions-items:visible",
+          );
+          if ($openActions.length) {
+            $openActions.hide();
+            el.$box
+              .find(".b-xpopup__header-actions-toggler")
+              .attr("aria-expanded", "false");
+          }
         }
 
         // Проверяем, можно ли закрыть окно
@@ -1280,12 +1306,7 @@
       // контент добавлен в dom-модель, можно запускать анимацию его отображения (если анимация требуется)
       const boxAnimPromise = win._updateBoxAnimation("box-open");
       //Если есть анимация открытия бокса, то расчёт позиции outsize closeBtn только после завершения анимации и уточнения размеров окна
-      if (
-        boxAnimPromise &&
-        // (winData.opts.closeBtnType === "outside" ||
-        //   (winData.opts.closeBtnType === "auto" && !winData.opts.headerHide))
-        winData.opts.closeBtnType === "outside"
-      ) {
+      if (boxAnimPromise && winData.opts.closeBtnType === "outside") {
         el.$closeBtn.css({ opacity: "0" }); //необходимо скрыть иконку пока анимация окна не завершится
         boxAnimPromise
           .then(() => {
@@ -1293,8 +1314,6 @@
             el.$closeBtn.css({ opacity: "1" }); //анимация окна завершена, размеры определены, теперь иконку можно показывать
           })
           .catch(() => {});
-      } else {
-        win._updateBoxSize();
       }
 
       // Первое открытие бокса
@@ -1305,6 +1324,18 @@
         this.getBoxCtrl().setBoxStatus("opened");
         $.xpopup.emit($.xpopup.EVENT_BOX_OPEN_AFTER);
       }
+
+      // Переводим фокус в окно, чтобы клавиатура/DOM-фокус не оставались
+      // на странице под попапом. Если фокус уже внутри (например, в поле
+      // формы при обновлении опций) — не перехватываем его.
+      if (el.$box && el.$box[0]) {
+        const boxEl = el.$box[0];
+        const active = document.activeElement;
+        if (!active || !boxEl.contains(active)) {
+          _focusWithoutScroll(boxEl);
+        }
+      }
+
       // Окно полностью готово
       win.setWindowStatus("ready");
       $.xpopup.emit($.xpopup.EVENT_WINDOW_READY);
@@ -1362,7 +1393,9 @@
       if (showZoom) {
         const iconTitle = xpopupApi.t("Label__ZoomIn", null, winData);
         actionsHtml +=
-          '<a href="javascript:void(0);" role="button" aria-pressed="false" class="b-xpopup__image-action b-xpopup__image-action_zoom b-xpopup-option_close_off" title="' +
+          '<a href="javascript:void(0);" role="button" aria-pressed="false" aria-label="' +
+          iconTitle +
+          '" class="b-xpopup__image-action b-xpopup__image-action_zoom b-xpopup-option_close_off" title="' +
           iconTitle +
           '"></a>';
       }
@@ -1379,7 +1412,9 @@
       if (showShare) {
         const iconTitle = xpopupApi.t("Label__Share", null, winData);
         actionsHtml +=
-          '<a href="javascript:void(0);" class="b-xpopup__image-action b-xpopup__image-action_share b-xpopup-option_close_off" title="' +
+          '<a href="javascript:void(0);" aria-label="' +
+          iconTitle +
+          '" class="b-xpopup__image-action b-xpopup__image-action_share b-xpopup-option_close_off" title="' +
           iconTitle +
           '"></a>';
       }
@@ -1402,7 +1437,9 @@
         actionsHtml +=
           '<a href="' +
           xpopupApi.escapeHtml(downloadUrl) +
-          '" target="_blank" download class="b-xpopup__image-action b-xpopup__image-action_download b-xpopup-option_close_off" title="' +
+          '" target="_blank" download aria-label="' +
+          iconTitle +
+          '" class="b-xpopup__image-action b-xpopup__image-action_download b-xpopup-option_close_off" title="' +
           iconTitle +
           '"></a>';
       }
@@ -1423,25 +1460,6 @@
             })
             .catch(function () {});
         });
-      }
-    }
-
-    /** Подсвечивает последнюю стрелку/направление листания. */
-    _applyArrowHighlight(winData, el) {
-      if (!el || !el.$box) return;
-      el.$box
-        .removeClass("b-clicked-arrow_left")
-        .removeClass("b-clicked-arrow_right");
-      if (el.$leftArrow) el.$leftArrow.removeClass("b-xpopup__arrow_active");
-      if (el.$rightArrow) el.$rightArrow.removeClass("b-xpopup__arrow_active");
-
-      const direction = winData && winData.opts && winData.opts.clickedArrow;
-      if (!direction) return;
-      el.$box.addClass("b-clicked-arrow_" + direction);
-      if (direction === "left" && el.$leftArrow) {
-        el.$leftArrow.addClass("b-xpopup__arrow_active");
-      } else if (direction === "right" && el.$rightArrow) {
-        el.$rightArrow.addClass("b-xpopup__arrow_active");
       }
     }
 
@@ -1482,9 +1500,19 @@
 
       this._updateGalleryCounter(winData, el);
       this._updateImageActions(winData, el);
-      this._updateArrow("left");
-      this._updateArrow("right");
-      this._applyArrowHighlight(winData, el);
+      this._syncArrows(winData, el);
+      this._syncDialogAria(winData, el);
+    }
+
+    /** Делегирует галерее обновление и подсветку стрелок навигации. */
+    _syncArrows(winData, el) {
+      const gallery = $.xpopup.pluginGet("gallery");
+      if (
+        gallery &&
+        typeof gallery.syncArrows === "function"
+      ) {
+        gallery.syncArrows(winData, el);
+      }
     }
 
     /**
@@ -1646,11 +1674,10 @@
       win._updateImageActions(winData, el);
 
       // ===================================================================
-      // Стрелки навигации
+      // Стрелки навигации (логика вынесена в xpopup_gallery.js)
       // ===================================================================
-      win._updateArrow("left");
-      win._updateArrow("right");
-      win._applyArrowHighlight(winData, el);
+      win._syncArrows(winData, el);
+      win._syncDialogAria(winData, el);
 
       // ===================================================================
       // Активация xpopup-действий
@@ -1923,6 +1950,7 @@
       el.$container.find(".b-xpopup-action").xpopup();
 
       win._updateBoxSize();
+      win._syncDialogAria(winData, el);
 
       $.xpopup.emit($.xpopup.EVENT_WINDOW_CHANGE_AFTER);
     }
@@ -2200,8 +2228,23 @@
         }
         // Статус нужно снять ДО удаления бокса: после deleteBox() активным
         // становится другой бокс, и статус "closed" упал бы не на то окно.
+        const returnFocus = el._returnFocus;
+        const activeBeforeRemove = document.activeElement;
+        const closingBox = el.$box && el.$box[0];
+        const shouldRestoreFocus = !!(
+          returnFocus &&
+          returnFocus.isConnected &&
+          (!activeBeforeRemove ||
+            activeBeforeRemove === document.body ||
+            activeBeforeRemove === document.documentElement ||
+            (closingBox && closingBox.contains(activeBeforeRemove)))
+        );
         win.setWindowStatus("closed");
         win._removeBoxElements(winData);
+        delete el._returnFocus;
+        if (shouldRestoreFocus) {
+          _focusWithoutScroll(returnFocus);
+        }
 
         // Закрытие всех боксов (close() без параметров) продолжаем
         // после завершения анимации текущего бокса.
@@ -2313,13 +2356,6 @@
       return true;
     }
 
-    _updateBoxSize() {
-      //Если размер окна изменился, необходимо пересчитать размер popup
-      this._updateContainerSizes();
-      // Если изображение увеличено — пересчитываем границы панорамирования
-      this._refreshImageZoom();
-    }
-
     // Check to close popup or not
     // "target" is an element that was clicked
     //
@@ -2359,46 +2395,6 @@
       return false;
     }
 
-    _hasScrollBar(winHeight) {
-      return document.body.scrollHeight > (winHeight || $window.height());
-    }
-
-    /**
-     * Обновляет компенсацию ширины классического скроллбара (margin-right)
-     * у контейнера, в который вставлен попап. Ширина скроллбара и режим
-     * overlay могут измениться при ресайзе/повороте экрана, поэтому
-     * значение вычисляется заново и не кэшируется.
-     */
-    _applyScrollbarCompensation() {
-      const st = this.getStorage();
-      const el = st.getElements();
-      if (!el.$boxContainer) return;
-
-      el.$boxContainer.css("margin-right", "");
-
-      if (xpopupUtils.isScrollbarOverlay()) return;
-
-      const scrollbarWidth = this._getScrollbarSize();
-      if (scrollbarWidth > 0) {
-        el.$boxContainer.css({ marginRight: scrollbarWidth + "px" });
-      }
-    }
-
-    _getScrollbarSize() {
-      if (typeof document === "undefined" || !document.body) {
-        return 0;
-      }
-
-      const scrollDiv = document.createElement("div");
-      scrollDiv.style.cssText =
-        "width: 99px; height: 99px; overflow: scroll; position: absolute; top: -9999px;";
-      document.body.appendChild(scrollDiv);
-      const scrollbarSize = scrollDiv.offsetWidth - scrollDiv.clientWidth;
-      document.body.removeChild(scrollDiv);
-
-      return scrollbarSize;
-    }
-
     _getEl(className, appendTo, html, raw) {
       if (className === "b-xpopup__content") {
         className += " b-xpopup-clearfix";
@@ -2426,1013 +2422,11 @@
       return $el;
     }
 
-    /**
-     * Запускает анимацию бокса через Web Animations API.
-     *
-     * @param {string} animationType - 'box-open' или 'box-close'
-     * @returns {Promise|null} - Promise, который резолвится после завершения анимации,
-     *                           или null, если анимация отключена
-     */
-    _updateBoxAnimation(animationType) {
-      const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
-
-      // На закрытии прежняя анимация (например, ещё идущее открытие) должна
-      // быть остановлена, даже если новая анимация отключена или недоступна.
-      // Иначе её fill:both может удерживать opacity поверх скрытия окна.
-      const stopOnClose = function () {
-        if (animationType === "box-close") {
-          _cancelWaapi(el._boxAnim);
-          el._boxAnim = null;
-        }
-      };
-
-      if (!winData || !winData.opts.boxAnimation) {
-        stopOnClose();
-        return null;
-      }
-
-      // Анимация открытия нужна только при первом открытии этого бокса
-      // (статус 'opening'). При update/цепочке/«Назад» бокс уже 'opened'.
-      // Проверяем именно текущий бокс, чтобы независимые боксы анимировались.
-      if (animationType === "box-open" && st.getBox().status !== "opening") {
-        return null;
-      }
-
-      // Цель анимации
-      const $target =
-        winData.opts.type === "image"
-          ? el.$container.find(".b-xpopup-image__anim-layer")
-          : el.$container;
-
-      if (!$target.length) {
-        stopOnClose();
-        return null;
-      }
-
-      if (
-        _prefersReducedMotion() ||
-        typeof $target[0].animate !== "function"
-      ) {
-        stopOnClose();
-        return null;
-      }
-
-      // Определяем эффект
-      const effectName =
-        animationType === "box-open"
-          ? winData.opts.boxAnimationOpen
-          : winData.opts.boxAnimationClose;
-
-      if (!effectName || effectName === "none") {
-        stopOnClose();
-        return null;
-      }
-
-      // Словарь ключевых кадров (keyframes) для каждого эффекта.
-      // Эффекты открытия и закрытия разведены: один и тот же эффект
-      // (например zoom-out) имеет разные направления в зависимости
-      // от типа анимации, поэтому переопределять ключи нельзя.
-      const openKeyframesMap = {
-        // === Открытие ===
-        "fade-in": [
-          { opacity: 0, offset: 0 },
-          { opacity: 1, offset: 1 },
-        ],
-        "slide-down": [
-          { opacity: 0, transform: "translateY(-50px)", offset: 0 },
-          { opacity: 1, transform: "translateY(0)", offset: 1 },
-        ],
-        "zoom-in": [
-          { opacity: 0, transform: "scale(0.7)", offset: 0 },
-          { opacity: 1, transform: "scale(1)", offset: 1 },
-        ],
-        // zoom-out при открытии — из увеличенного состояния к нормальному
-        "zoom-out": [
-          { opacity: 0, transform: "scale(1.3)", offset: 0 },
-          { opacity: 1, transform: "scale(1)", offset: 1 },
-        ],
-      };
-
-      const closeKeyframesMap = {
-        // === Закрытие ===
-        "fade-out": [
-          { opacity: 1, offset: 0 },
-          { opacity: 0, offset: 1 },
-        ],
-        "slide-up": [
-          { opacity: 1, transform: "translateY(0)", offset: 0 },
-          { opacity: 0, transform: "translateY(-50px)", offset: 1 },
-        ],
-        "zoom-out": [
-          { opacity: 1, transform: "scale(1)", offset: 0 },
-          { opacity: 0, transform: "scale(0.7)", offset: 1 },
-        ],
-      };
-
-      // На закрытии доступны все эффекты (как и раньше): если эффекта нет
-      // в «своём» наборе — пробуем набор противоположного направления.
-      const keyframes =
-        animationType === "box-open"
-          ? openKeyframesMap[effectName] || closeKeyframesMap[effectName]
-          : closeKeyframesMap[effectName] || openKeyframesMap[effectName];
-      if (!keyframes) {
-        if (xpopupApi.isDebug()) {
-          console.warn("XPopup: unknown animation effect:", effectName);
-        }
-        stopOnClose();
-        return null;
-      }
-
-      // Настройки длительности для каждого эффекта
-      const timingMap = {
-        "fade-in": { duration: 300, easing: "ease", fill: "both" },
-        "slide-down": { duration: 250, easing: "ease", fill: "both" },
-        "zoom-in": {
-          duration: 220,
-          easing: "cubic-bezier(.25, .46, .45, .94)",
-          fill: "both",
-        },
-        "fade-out": { duration: 200, easing: "ease", fill: "both" },
-        "slide-up": { duration: 200, easing: "ease", fill: "both" },
-        "zoom-out": {
-          duration: 200,
-          easing: "cubic-bezier(.55, .055, .675, .19)",
-          fill: "both",
-        },
-      };
-
-      const timing = timingMap[effectName] || {
-        duration: 300,
-        easing: "ease",
-        fill: "both",
-      };
-
-      // Если закрываем во время анимации открытия, стартуем с текущего
-      // визуального состояния, чтобы отмена предыдущей не давала скачка.
-      let startKeyframes = keyframes;
-      if (animationType === "box-close" && el._boxAnim) {
-        const cs = window.getComputedStyle($target[0]);
-        const first = { ...keyframes[0] };
-        const currentOpacity = parseFloat(cs.opacity);
-        if (Number.isFinite(currentOpacity)) {
-          first.opacity = currentOpacity;
-        }
-        if (
-          _hasOwn(first, "transform") &&
-          cs.transform &&
-          cs.transform !== "none"
-        ) {
-          first.transform = cs.transform;
-        }
-        startKeyframes = [first].concat(keyframes.slice(1));
-      }
-
-      // Запускаем анимацию, отменяя предыдущую анимацию этого слота
-      const animation = _startWaapi(
-        el,
-        "_boxAnim",
-        $target[0],
-        startKeyframes,
-        timing,
-      );
-
-      // Анимация открытия двигает/масштабирует слой бокса: если пользователь
-      // успел сзумить картинку во время анимации, после неё нужно заново
-      // замерить геометрию и пересчитать границы панорамирования.
-      if (
-        animationType === "box-open" &&
-        animation &&
-        animation.finished &&
-        typeof animation.finished.then === "function"
-      ) {
-        const win = this;
-        animation.finished.then(
-          function () {
-            if ($.xpopup.getStorage().getElements() !== el) return;
-            win._refreshImageZoom();
-          },
-          function () {
-            /* анимация отменена */
-          },
-        );
-      }
-
-      // Возвращаем Promise, который резолвится после завершения
-      return animation && animation.finished ? animation.finished : null;
-    }
-
-    /**
-     * Запускает анимацию фона через Web Animations API.
-     *
-     * @param {string} animationType - 'box-open' или 'box-close'
-     * @returns {Promise|null}
-     */
-    _updateBgAnimation(animationType) {
-      const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
-
-      if (!winData || !el.$bg) {
-        return null;
-      }
-
-      // Анимация открытия нужна только при первом открытии текущего бокса
-      if (animationType === "box-open" && st.getBox().status !== "opening") {
-        return null;
-      }
-
-      const bgEl = el.$bg[0];
-      const canAnimate =
-        !!bgEl &&
-        typeof bgEl.animate === "function" &&
-        !_prefersReducedMotion();
-
-      // При прерывании предыдущей анимации фона (открытие ↔ закрытие)
-      // начинаем с текущей прозрачности, чтобы не было скачка.
-      let startOpacity = null;
-      if (el._bgAnim && bgEl) {
-        const currentOpacity = parseFloat(
-          window.getComputedStyle(bgEl).opacity,
-        );
-        if (Number.isFinite(currentOpacity)) {
-          startOpacity = currentOpacity;
-        }
-      }
-
-      if (animationType === "box-open") {
-        if (!winData.opts.bgAnimation || !canAnimate) {
-          // Без анимации — мгновенно показываем фон
-          _cancelWaapi(el._bgAnim);
-          el._bgAnim = null;
-          el.$bg.css("opacity", 1);
-          return null;
-        }
-        // С анимацией
-        const animation = _startWaapi(
-          el,
-          "_bgAnim",
-          bgEl,
-          [
-            { opacity: startOpacity !== null ? startOpacity : 0 },
-            { opacity: 1 },
-          ],
-          {
-            duration: 300,
-            easing: "ease",
-            fill: "both",
-          },
-        );
-        return animation && animation.finished ? animation.finished : null;
-      }
-
-      if (animationType === "box-close") {
-        if (!winData.opts.bgAnimation || !canAnimate) {
-          // Без анимации — мгновенно скрываем фон
-          _cancelWaapi(el._bgAnim);
-          el._bgAnim = null;
-          el.$bg.css("opacity", 0);
-          return null;
-        }
-        // С анимацией
-        const animation = _startWaapi(
-          el,
-          "_bgAnim",
-          bgEl,
-          [
-            { opacity: startOpacity !== null ? startOpacity : 1 },
-            { opacity: 0 },
-          ],
-          {
-            duration: 200,
-            easing: "ease",
-            fill: "both",
-          },
-        );
-        return animation && animation.finished ? animation.finished : null;
-      }
-
-      return null;
-    }
-
-    /**
-     * Отменяет активную анимацию изменения размеров (окна и outside-кнопки).
-     * Ссылки обнуляем до cancel(), чтобы обработчик завершения не запускал
-     * финальный пересчёт для отменённой анимации.
-     */
-    _cancelResizeAnimation(el) {
-      el = el || this.getStorage().getElements();
-      if (!el) return;
-
-      const animation = el._resizeAnim;
-      const buttonAnimation = el._resizeBtnAnim;
-      el._resizeAnim = null;
-      el._resizeBtnAnim = null;
-      el._resizeFrom = null;
-      _cancelWaapi(animation);
-      _cancelWaapi(buttonAnimation);
-    }
-
-    /**
-     * Запоминает визуальный размер контейнера (и позицию outside-кнопки)
-     * перед намеренным изменением контента/опций (update, цепочки, «Назад»).
-     * Если анимация не положена, оставляет маркер: он отменит старую анимацию
-     * при следующем пересчёте.
-     */
-    _captureResizeFrame(winData) {
-      const st = this.getStorage();
-      const el = st.getElements();
-      const box = st.getBox();
-      const container = el && el.$container && el.$container[0];
-
-      if (el._resizeFramePrepared) {
-        // Кадр уже снят до очистки контента (closeWindow), не перезамеряем
-        // опустевший контейнер — иначе анимация стартует с высоты шапки.
-        el._resizeFramePrepared = false;
-        return;
-      }
-
-      el._resizeFrom = { eligible: false };
-
-      if (
-        !container ||
-        !box ||
-        box.status !== "opened" ||
-        !winData ||
-        !winData.opts ||
-        winData.opts.resizeAnimation === false ||
-        winData.opts.type === "image" ||
-        _prefersReducedMotion() ||
-        typeof container.animate !== "function"
-      ) {
-        return;
-      }
-
-      const rect = container.getBoundingClientRect();
-      if (!rect || rect.width <= 0 || rect.height <= 0) {
-        return;
-      }
-
-      let closeBtn = null;
-      if (
-        el.$box &&
-        el.$box.length &&
-        el.$closeBtn &&
-        el.$closeBtn.length &&
-        el.$closeBtn.hasClass("b-xpopup__close_type_outside")
-      ) {
-        const btnEl = el.$closeBtn[0];
-        const btnRect = btnEl.getBoundingClientRect();
-        const boxRect = el.$box[0].getBoundingClientRect();
-        if (btnRect && boxRect && btnRect.width > 0 && btnRect.height > 0) {
-          // Ширина окна меняется мгновенно, поэтому кнопку двигаем только
-          // по вертикали — вместе с анимацией высоты/позиции окна.
-          closeBtn = { top: btnRect.top - boxRect.top };
-        } else if (el._closeBtnPos && el._closeBtnPos.el === btnEl) {
-          // Во время загрузки контента кнопка скрыта статусом loading
-          // (.b-xpopup_status_loading .b-xpopup__close), поэтому её rect
-          // нулевой. Берём последнюю рассчитанную позицию относительно бокса.
-          closeBtn = { top: el._closeBtnPos.top };
-        }
-      }
-
-      el._resizeFrom = {
-        eligible: true,
-        container: container,
-        height: rect.height,
-        // Визуальная верхняя граница: CSS top отсчитывается от padding бокса,
-        // а он может измениться (например, вместе со скином при переходе).
-        rectTop: rect.top,
-        closeBtn: closeBtn,
-      };
-    }
-
-    /**
-     * Запускает плавный переход контейнера от прежнего размера к новому.
-     * Стили уже итоговые, поэтому по завершении ничего восстанавливать не нужно.
-     * Для outside-кнопки, которая пересоздаётся при рендере шапки, двигаем
-     * новый элемент через CSS translate от прежней видимой позиции к финальной.
-     */
-    _startResizeAnimation(el, from, to, closeBtnMove) {
-      const container = el.$container && el.$container[0];
-      if (!container || typeof container.animate !== "function") {
-        return;
-      }
-
-      const previous = el._resizeAnim;
-      const previousBtn = el._resizeBtnAnim;
-      el._resizeAnim = null;
-      el._resizeBtnAnim = null;
-      _cancelWaapi(previous);
-      _cancelWaapi(previousBtn);
-
-      const timing = {
-        duration: RESIZE_ANIMATION_DURATION,
-        easing: RESIZE_ANIMATION_EASING,
-      };
-
-      // Анимируем только высоту и вертикальную позицию: ширина меняется
-      // мгновенно, чтобы текст и кнопки нового контента сразу раскладывались
-      // в итоговой ширине и не перестраивались/не «прыгали» по ходу движения.
-      let animation;
-      try {
-        animation = container.animate(
-          [
-            {
-              height: from.height + "px",
-              top: from.top + "px",
-              // Итоговые min/max-height могли бы сразу обрезать старую
-              // высоту (или растянуть её), поэтому ведём их вместе с height.
-              minHeight: from.height + "px",
-              maxHeight: from.height + "px",
-            },
-            {
-              height: to.height + "px",
-              top: to.top + "px",
-              minHeight: to.height + "px",
-              maxHeight: to.height + "px",
-            },
-          ],
-          timing,
-        );
-      } catch (e) {
-        return;
-      }
-
-      el._resizeAnim = animation;
-
-      if (
-        closeBtnMove &&
-        closeBtnMove.el &&
-        typeof closeBtnMove.el.animate === "function"
-      ) {
-        _startWaapi(
-          el,
-          "_resizeBtnAnim",
-          closeBtnMove.el,
-          [
-            { translate: "0px " + closeBtnMove.dy + "px" },
-            { translate: "0px 0px" },
-          ],
-          timing,
-        );
-      }
-
-      const finished = animation && animation.finished;
-      if (!finished || typeof finished.then !== "function") {
-        // Без Promise завершения не считаем анимацию активной
-        el._resizeAnim = null;
-        _cancelWaapi(animation);
-        _cancelWaapi(el._resizeBtnAnim);
-        el._resizeBtnAnim = null;
-        return;
-      }
-
-      const win = this;
-      finished.then(
-        function () {
-          if (el._resizeAnim !== animation) return;
-          el._resizeAnim = null;
-
-          const boxEl = el.$box && el.$box[0];
-          if (!boxEl || !boxEl.isConnected) return;
-
-          // Один финальный пересчёт без анимации: синхронизирует размеры
-          // на случай, если контент менялся во время движения окна.
-          win._updateBoxSize();
-          if (el.$contentContainer) {
-            el._lastContentWidth = el.$contentContainer.outerWidth();
-            el._lastContentHeight = el.$contentContainer.outerHeight();
-          }
-        },
-        function () {
-          /* отменённая анимация — ничего не делаем */
-        },
-      );
-    }
-
-    _updateContainerSizes() {
-      const win = this;
-      const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
-
-      if (!el.$container || !winData) {
-        // Если $container пустой, значит _updateContainerSizes() был вызван при закрытии бокса.
-        // В этом случае никаких пересчетов делать не нужно.
-        return;
-      }
-
-      const fromFrame = el._resizeFrom || null;
-      el._resizeFrom = null;
-
-      // Побочный пересчёт во время активной анимации (ResizeObserver,
-      // повторный _updateBoxSize в _performRender) не должен сбрасывать
-      // стили и прерывать движение.
-      if (!fromFrame && el._resizeAnim) {
-        return;
-      }
-
-      // Намеренное обновление окна во время анимации: прерываем старую,
-      // чтобы новый переход стартовал с сохранённого визуального кадра.
-      if (fromFrame && el._resizeAnim) {
-        win._cancelResizeAnimation(el);
-      }
-
-      const canAnimateFrom =
-        !!(fromFrame && fromFrame.eligible) &&
-        fromFrame.container === el.$container[0];
-
-      // ===================================================================
-      // ВЫЧИСЛЕНИЕ БАЗОВЫХ РАЗМЕРОВ
-      // ===================================================================
-
-      // ===================================================================
-      // АДАПТИВНЫЙ РЕЖИМ (RESPONSIVE)
-      // Включается на смартфоне для sizeMode 'auto' и 'screen'.
-      // Класс ставим ДО расчёта размеров: он обнуляет CSS-переменные
-      // отступов и скруглений скина, поэтому winHeight должен считаться
-      // уже без вертикальных отступов бокса.
-      // Inline min-height контента мог остаться от прошлого расчёта —
-      // сбрасываем, иначе он растянет окно на десктопе или при смене окна.
-      // ===================================================================
-      const isResponsive = !!(
-        winData.opts.responsive &&
-        winData.opts.sizeMode !== "strict" &&
-        xpopupUtils.isPhone()
-      );
-
-      // Сначала оба изменения стилей, затем чтение вычисленного padding:
-      // браузер пересчитает layout один раз, без чередования запись/чтение.
-      el.$box.toggleClass("b-xpopup_responsive", isResponsive);
-      el.$contentContainer.css("min-height", "");
-
-      // Учтём верт. отступы xpopup-окна, если они были заданы в стилях xpopup
-      const vertMargins =
-        parseInt(el.$box.css("padding-top")) +
-        parseInt(el.$box.css("padding-bottom"));
-      const winWidth = window.innerWidth;
-      const winHeight = window.innerHeight - vertMargins;
-
-      // Растягиваем контент на высоту окна за вычетом шапки и футера
-      const applyResponsiveContentMinHeight = function () {
-        let contentHeight = winHeight;
-        if (el.$header) {
-          contentHeight -= el.$header.outerHeight();
-        }
-        if (el.$footer) {
-          contentHeight -= el.$footer.outerHeight();
-        }
-        el.$contentContainer.css("min-height", Math.max(0, contentHeight));
-      };
-
-      const css = {};
-
-      // Сбросим размеры/стили окна
-      el.$container.attr("style", "");
-
-      // ===================================================================
-      // ПРИМЕНЕНИЕ ЗАДАННЫХ РАЗМЕРОВ
-      // ===================================================================
-
-      if (winData.opts.minWidth) {
-        css.minWidth = _parseWidth(winData.opts.minWidth, winWidth);
-        if (css.minWidth > winWidth) {
-          css.minWidth = winWidth;
-        }
-      }
-      if (winData.opts.width) {
-        css.width = _parseWidth(winData.opts.width, winWidth);
-        if (css.width > winWidth) {
-          css.width = winWidth;
-        }
-      }
-      if (winData.opts.maxWidth) {
-        css.maxWidth = _parseWidth(winData.opts.maxWidth, winWidth);
-      }
-
-      if (winData.opts.minHeight) {
-        css.minHeight = _parseHeight(winData.opts.minHeight, winHeight);
-      }
-      if (winData.opts.height) {
-        css.height = _parseHeight(winData.opts.height, winHeight);
-      }
-      if (winData.opts.maxHeight) {
-        css.maxHeight = _parseHeight(winData.opts.maxHeight, winHeight);
-      }
-
-      // ===================================================================
-      // УСЛОВНАЯ УСТАНОВКА РАЗМЕРОВ ОКНА
-      // 1) Если заданы maxHeight, height — используем их
-      // 2) Если sizeMode == 'screen' — height = winHeight (на весь экран)
-      // 3) Если sizeMode == 'auto' — вычисляем оптимальные размеры (с кэшированием)
-      // ===================================================================
-      if (winData.opts.sizeMode === "auto") {
-        if (css.maxWidth && css.maxWidth > winWidth) {
-          css.maxWidth = winWidth;
-        }
-
-        // Определяем, фиксирован ли размер окна.
-        const hasExplicitHeight = winData.opts.height || winData.opts.minHeight;
-        const hasExplicitWidth = winData.opts.width || winData.opts.maxWidth;
-        const sizeModeFixed = winData.opts.sizeMode !== "auto";
-        winData._isFixedSize =
-          sizeModeFixed || (hasExplicitHeight && hasExplicitWidth);
-
-        // Нужно ли вычислять размеры контента через клонирование DOM
-        const needCalcSize =
-          !sizeModeFixed && !css.maxWidth && !hasExplicitWidth;
-
-        if (needCalcSize) {
-          let contentSize = winData._cachedContentSize;
-
-          // ===================================================================
-          // Сбрасываем кэш, если он больше текущей ширины окна.
-          // Это предотвращает скачки ширины при ресайзе браузера:
-          // кэшированный размер, вычисленный для более широкого экрана,
-          // не должен применяться на узком (и наоборот).
-          // ===================================================================
-          if (contentSize && contentSize.width >= winWidth) {
-            winData._cachedContentSize = null;
-            contentSize = null;
-          }
-
-          if (!contentSize) {
-            contentSize = win._calcContentSize(css);
-            const hasContentSize =
-              contentSize && Object.keys(contentSize).length > 0;
-
-            if (hasContentSize) {
-              // Кэшируем только если размер меньше ширины окна
-              if (contentSize.width < winWidth) {
-                winData._cachedContentSize = contentSize;
-              }
-              css.maxWidth = contentSize.width;
-            }
-          } else {
-            css.maxWidth = contentSize.width;
-          }
-
-          // Если автоматически полученный css.maxWidth равен ширине окна,
-          // принудительно уменьшаем для удобства восприятия
-          if (css.maxWidth === winWidth) {
-            if (css.maxWidth >= 768 && css.maxWidth < 1024) {
-              css.maxWidth = winWidth * 0.85;
-            } else if (css.maxWidth > 1024) {
-              css.maxWidth = winWidth * 0.75;
-            }
-          }
-        }
-
-        // На смартфоне адаптивное окно занимает всю высоту экрана и
-        // прижато к верху. top: 0 обязателен: до этого окно могло быть
-        // отцентрировано по своей старой (меньшей) высоте.
-        if (isResponsive) {
-          css.minHeight = winHeight;
-          css.top = 0;
-        }
-
-        // Применим новые размеры
-        if (Object.keys(css).length > 0) {
-          el.$container.css(css);
-        }
-
-        if (isResponsive) {
-          applyResponsiveContentMinHeight();
-        } else {
-          // Вертикальное центрирование
-          const maxH = el.$container.outerHeight();
-          if (maxH && maxH < winHeight) {
-            const top = (winHeight - maxH) / 2;
-            el.$container.css({ top: top });
-          }
-        }
-      } else if (winData.opts.sizeMode === "screen") {
-        // Режим "на весь экран" — размеры фиксированы
-        css.height = css.minHeight = css.maxHeight = winHeight;
-        css.width = css.minWidth = css.maxWidth = winWidth;
-        css.overflow = "hidden";
-
-        if (Object.keys(css).length > 0) {
-          el.$container.css(css);
-        }
-
-        if (isResponsive) {
-          applyResponsiveContentMinHeight();
-        }
-      } else {
-        /* strict mode */
-        // Режим strict — размеры заданы явно
-        if (Object.keys(css).length > 0) {
-          el.$container.css(css);
-        }
-
-        // Вертикальное центрирование для strict-режима
-        const maxH = el.$container.outerHeight();
-        if (maxH && maxH < winHeight) {
-          const top = (winHeight - maxH) / 2;
-          el.$container.css({ top: top });
-        }
-      }
-
-      // ===================================================================
-      // SIZE-HOLDER: применяем размеры попапа к элементу-держателю
-      // ===================================================================
-      const $sizeHolder = el.$container.find(".b-xpopup__size-holder");
-      if ($sizeHolder.length > 0) {
-        const holderWidth = el.$container.width();
-        const holderHeight =
-          el.$container.height() - (el.$header ? el.$header.height() : 0);
-        $sizeHolder.css({
-          width: holderWidth,
-          height: holderHeight,
-        });
-      }
-
-      // ===================================================================
-      // ЧТЕНИЕ ГЕОМЕТРИИ ПЕРЕД ЗАПИСЬЮ СТИЛЕЙ
-      // ===================================================================
-      const currentContainerHeight = el.$container.height();
-      const boxEl = el.$box.get(0);
-      const newWindowHeight = el.$container.outerHeight() + "px";
-      const newHeaderHeight = el.$headerContainer.outerHeight() + "px";
-
-      // ===================================================================
-      // УПРАВЛЕНИЕ СКРОЛЛОМ БОКСА
-      // Если высота попапа <= высоты окна — скрываем скролл
-      // Если больше — показываем вертикальную полосу прокрутки
-      // ===================================================================
-      if (currentContainerHeight <= winHeight) {
-        el.$box.css({
-          overflowX: "hidden",
-          overflowY: "hidden",
-        });
-      } else {
-        el.$box.css({
-          overflowX: "hidden",
-          overflowY: "auto",
-        });
-      }
-
-      // ===================================================================
-      // CSS-ПЕРЕМЕННЫЕ БОКСА
-      // Обновляем переменные для использования в CSS-стилях содержимого
-      // ===================================================================
-      // Обновляем переменные только при реальном изменении значений
-      if (
-        boxEl.style.getPropertyValue("--xpopup-window-height") !==
-          newWindowHeight ||
-        boxEl.style.getPropertyValue("--xpopup-window-header-height") !==
-          newHeaderHeight
-      ) {
-        boxEl.style.setProperty("--xpopup-window-height", newWindowHeight);
-        boxEl.style.setProperty(
-          "--xpopup-window-header-height",
-          newHeaderHeight,
-        );
-      }
-
-      // ===================================================================
-      // ПОДГОТОВКА АНИМАЦИИ ИЗМЕНЕНИЯ РАЗМЕРОВ
-      // Фиксируем итоговый rect и решаем, есть ли заметная разница.
-      // Анимируем только вертикаль (высоту и top): ширина применяется
-      // сразу, чтобы контент не перестраивался в промежуточной ширине.
-      // ===================================================================
-      let resizeTo = null;
-      let resizeFromTop = null;
-      if (canAnimateFrom) {
-        const containerEl = el.$container[0];
-        const toRect = containerEl.getBoundingClientRect();
-        const toTop = _getContainerTop(containerEl);
-        if (toRect && toRect.width > 0 && toRect.height > 0) {
-          // Переводим прежнюю визуальную верхнюю границу в CSS top
-          // относительно актуального padding бокса, чтобы окно не прыгало
-          // в начале, если padding изменился вместе со скином/опциями.
-          const offsetTop = toRect.top - toTop;
-          resizeFromTop = fromFrame.rectTop - offsetTop;
-          if (
-            Math.abs(toRect.height - fromFrame.height) >=
-              RESIZE_ANIMATION_MIN_DELTA ||
-            Math.abs(toRect.top - fromFrame.rectTop) >=
-              RESIZE_ANIMATION_MIN_DELTA
-          ) {
-            resizeTo = {
-              height: toRect.height,
-              top: toTop,
-            };
-          }
-        }
-      }
-
-      let closeBtnMove = null;
-
-      // ===================================================================
-      // ОБНОВЛЕНИЕ ПОЗИЦИИ OUTSIDE-КНОПКИ ЗАКРЫТИЯ
-      //
-      // Алгоритм адаптивного позиционирования...
-      // ===================================================================
-      if (
-        el.$closeBtn &&
-        el.$closeBtn.hasClass("b-xpopup__close_type_outside")
-      ) {
-        const MARGIN = 15;
-
-        const containerRect = el.$container[0].getBoundingClientRect();
-        const boxRect = el.$box[0].getBoundingClientRect();
-
-        const spaceTop = containerRect.top;
-        const spaceRight = winWidth - containerRect.right;
-
-        const btnHalfSize = 15;
-        const btnSize = 30;
-
-        const canPlaceOutsideX = spaceRight >= btnHalfSize;
-        const canPlaceOutsideY = spaceTop >= btnHalfSize;
-
-        const containerRightRelBox = containerRect.right - boxRect.left;
-        const containerTopRelBox = containerRect.top - boxRect.top;
-
-        const outX = containerRightRelBox + MARGIN;
-        const outY = containerTopRelBox - MARGIN;
-
-        const inX = containerRightRelBox - btnSize - MARGIN;
-        const inY = containerTopRelBox + MARGIN;
-
-        let posX, posY;
-        let needTransformX = false;
-        let needTransformY = false;
-        let insideX = false;
-        let insideY = false;
-
-        if (canPlaceOutsideX) {
-          posX = outX;
-          needTransformX = true;
-          insideX = false;
-        } else {
-          posX = inX;
-          needTransformX = false;
-          insideX = true;
-        }
-
-        if (canPlaceOutsideY) {
-          posY = outY;
-          needTransformY = true;
-          insideY = false;
-        } else {
-          posY = inY;
-          needTransformY = false;
-          insideY = true;
-        }
-
-        // Класс _inside-corner: только если обе координаты внутри
-        if (insideX && insideY) {
-          el.$closeBtn.addClass("_inside-corner");
-        } else {
-          el.$closeBtn.removeClass("_inside-corner");
-        }
-
-        // Transform
-        let transformValue = "";
-        if (needTransformX && needTransformY) {
-          transformValue = "translate(-50%, -50%)";
-        } else if (needTransformX && !needTransformY) {
-          transformValue = "translate(-50%, 0)";
-        } else if (!needTransformX && needTransformY) {
-          transformValue = "translate(0, -50%)";
-        } else {
-          transformValue = "none";
-        }
-        el.$closeBtn.css("transform", transformValue);
-
-        el.$closeBtn[0].style.setProperty(
-          "--xpopup__close_outside_top",
-          posY + "px",
-        );
-        el.$closeBtn[0].style.setProperty(
-          "--xpopup__close_outside_left",
-          posX + "px",
-        );
-
-        // Аналитическая вертикальная позиция кнопки относительно бокса
-        // (top из CSS-переменной с учётом transform). Нужна и во время
-        // загрузки, когда кнопка скрыта и её getBoundingClientRect() нулевой.
-        const yOffset = needTransformY ? -btnHalfSize : 0;
-        let newBtnTop = posY + yOffset;
-
-        const newBtnRect = el.$closeBtn[0].getBoundingClientRect();
-        const newBoxRect = el.$box[0].getBoundingClientRect();
-        if (
-          newBtnRect &&
-          newBoxRect &&
-          newBtnRect.width > 0 &&
-          newBtnRect.height > 0
-        ) {
-          newBtnTop = newBtnRect.top - newBoxRect.top;
-        }
-
-        // Запоминаем рассчитанную позицию: пригодится, если кнопка
-        // снова окажется скрыта статусом loading во время обновления.
-        el._closeBtnPos = {
-          el: el.$closeBtn[0],
-          top: newBtnTop,
-        };
-
-        // Вертикальный сдвиг новой кнопки относительно её прежней позиции.
-        // Ширина меняется мгновенно, поэтому по горизонтали кнопка уже на
-        // финальном месте; по вертикали едет вместе с контейнером тем же
-        // timing-ом, даже если при перестройке шапки элемент пересоздан.
-        if (resizeTo && fromFrame.closeBtn) {
-          const dy = fromFrame.closeBtn.top - newBtnTop;
-          if (Math.abs(dy) >= 0.5) {
-            closeBtnMove = { el: el.$closeBtn[0], dy };
-          }
-        }
-      }
-
-      if (resizeTo) {
-        win._startResizeAnimation(
-          el,
-          { height: fromFrame.height, top: resizeFromTop },
-          resizeTo,
-          closeBtnMove,
-        );
-      }
-    }
-
-    /**
-     * Высчитывает реальные размер окна с содержимым content с учётом текущего скина
-     * @param  {[type]} obj [description]
-     * @return {[type]}     [description]
-     */
-    _calcContentSize(css) {
-      const st = this.getStorage();
-      const el = st.getElements();
-
-      if (!el.$content) {
-        return {};
-      }
-
-      const $boxClone = el.$box.clone().css({
-        visibility: "hidden",
-      });
-      const $container = $boxClone.find(".b-xpopup__content-container");
-      const $sizeEl = $container.find(".b-xpopup-size").first();
-
-      //Применим новые размеры к окну, если они были заданы
-      // замена $.isEmptyObject на проверку количества ключей
-      if (Object.keys(css).length > 0) {
-        $container.css(css);
-      }
-
-      if ($sizeEl.length > 0) {
-        //Когда есть класс 'b-xpopup-size', для автоматического вычисления размера блока
-        //необходимо установить float:left. В этом случае нормально отработает выражение вида: style='max-width: 730px; width: 100%;'
-        //ВАЖНО: не рекомендуется использовать данный подход и класс b-xpopup-size. Вместо этого лучше исопльзовать b-xpopup-data-container и data-аттрибуты
-        $boxClone.css({
-          float: "left",
-        });
-
-        const sizeEl = $sizeEl.get(0);
-        const containerEl = $container.get(0);
-
-        //Наст интересует только значеие sizeEl.style.maxWidth
-        if (sizeEl.style.maxWidth && !containerEl.style.width) {
-          //Сбросим стиль контейнера (чтобы при смене контента в окне старые установки размеров окна не применялись)
-          // $container.attr('style', ''); //должно уже быть сброшено где-то выше, поэтому лишнее
-          //Установим containerEl.style.width в sizeEl.style.maxWidth, чтобы выполнить подсчет оптимальных размеров окна
-          // containerEl.style.width = sizeEl.style.maxWidth;
-          containerEl.style.maxWidth = sizeEl.style.maxWidth;
-        }
-
-        const winWidth = $window.width();
-        //containerEl.style.width будет в виде 120px, поэтому нужно сделать parsetInt()
-        if (parseInt(containerEl.style.width) > winWidth) {
-          //Ширина окна не должна быть больше winWidth
-          // containerEl.style.width = winWidth;
-          containerEl.style.maxWidth = winWidth;
-        }
-      } else {
-        $boxClone.css({
-          display: "inline-flex",
-        });
-      }
-
-      $boxClone.appendTo("body");
-
-      const dim = {
-        width: $container.outerWidth(),
-        height: $container.height(),
-      };
-
-      $boxClone.remove();
-
-      return dim;
-    }
   } /* XpopupWindowCtrl end */
 
   // Подключаем методы-модули (mixin'ы), зарегистрированные в
-  // xpopup_window_image.js и xpopup_window_ui.js до этого файла.
+  // xpopup_window_image.js, xpopup_window_ui.js, xpopup_window_size.js и
+  // xpopup_window_anim.js до этого файла.
   const windowCtrlMixins = $.xpopup._windowCtrlMixins || {};
   Object.keys(windowCtrlMixins).forEach(function (name) {
     Object.assign(XpopupWindowCtrl.prototype, windowCtrlMixins[name]);

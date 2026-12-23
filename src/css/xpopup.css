@@ -50,6 +50,9 @@
   /* Кнопка закрытия */
   --xpopup__close_type_inside: #000;
 
+  /* Видимый фокус при навигации с клавиатуры (:focus-visible) */
+  --xpopup_focus_ring: #2563eb;
+
   /* Иконки */
   --xpopup__ico_close_color: var(--xpopup__header_color);
   --xpopup__ico_close_color_outside: #fff;
@@ -1329,4 +1332,24 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   background-color: var(--xpopup__ico_arrow_right_color, currentColor);
   position: relative;
   left: 3px;
+}
+
+/* ============================================================
+   13. ДОСТУПНОСТЬ: ВИДИМЫЙ ФОКУС (:focus-visible)
+   Показываем кольцо только при клавиатурной/программной
+   навигации, не мешая мышиным кликам.
+   ============================================================ */
+.b-xpopup__close:focus-visible,
+.b-xpopup__arrow:focus-visible,
+.b-xpopup__back:focus-visible,
+.b-xpopup__header-actions-toggler:focus-visible,
+.b-xpopup__image-action:focus-visible,
+.b-xpopup-action:focus-visible,
+.b-xpopup__header-action-link:focus-visible,
+.b-xpopup__footer-action:focus-visible,
+.b-xpopup__content input:focus-visible,
+.b-xpopup__content select:focus-visible,
+.b-xpopup__content textarea:focus-visible {
+  outline: 2px solid var(--xpopup_focus_ring, #2563eb) !important;
+  outline-offset: 2px !important;
 }
