@@ -29,6 +29,8 @@
 
   /* Бокс */
   --xpopup__box_padding: 10px;
+  /* Минимальные боковые отступы компактных окон на смартфоне */
+  --xpopup__box_side_padding: 8px;
 
   /* Шапка */
   --xpopup__header_height: 56px;
@@ -317,6 +319,11 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 /* Для совместимости с шапкой: если есть и шапка и футер */
 .b-xpopup_has-header_true.b-xpopup_has-footer_true .b-xpopup__content {
   border-radius: 0 !important; /* Нигде нет скруглений у контента */
+}
+
+.b-xpopup__box.b-xpopup_mobile-inset {
+  padding-left: var(--xpopup__box_side_padding, 8px);
+  padding-right: var(--xpopup__box_side_padding, 8px);
 }
 
 /* Responsive: убираем скругления */

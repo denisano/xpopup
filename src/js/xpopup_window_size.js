@@ -396,7 +396,7 @@
       );
     },
 
-    _updateContainerSizes() {
+    _updateContainerSizes(isMobileInsetRetry) {
       const win = this;
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
@@ -441,22 +441,34 @@
       // Inline min-height контента мог остаться от прошлого расчёта —
       // сбрасываем, иначе он растянет окно на десктопе или при смене окна.
       // ===================================================================
+      const isPhone = xpopupUtils.isPhone();
       const isResponsive = !!(
         winData.opts.responsive &&
         winData.opts.sizeMode !== "strict" &&
-        xpopupUtils.isPhone()
+        isPhone
+      );
+      const canUseMobileInset = !!(
+        isPhone &&
+        !isResponsive &&
+        winData.opts.sizeMode !== "screen"
       );
 
       // Сначала оба изменения стилей, затем чтение вычисленного padding:
       // браузер пересчитает layout один раз, без чередования запись/чтение.
       el.$box.toggleClass("b-xpopup_responsive", isResponsive);
+      if (!isMobileInsetRetry) {
+        el.$box.removeClass("b-xpopup_mobile-inset");
+      }
       el.$contentContainer.css("min-height", "");
 
-      // Учтём верт. отступы xpopup-окна, если они были заданы в стилях xpopup
+      // Учтём отступы xpopup-окна, если они были заданы в стилях xpopup
       const vertMargins =
         parseInt(el.$box.css("padding-top")) +
         parseInt(el.$box.css("padding-bottom"));
-      const winWidth = window.innerWidth;
+      const horizMargins =
+        (parseInt(el.$box.css("padding-left"), 10) || 0) +
+        (parseInt(el.$box.css("padding-right"), 10) || 0);
+      const winWidth = window.innerWidth - horizMargins;
       const winHeight = window.innerHeight - vertMargins;
 
       const css = {};
@@ -599,6 +611,23 @@
         isResponsive && el.$footer ? el.$footer.outerHeight() : 0;
       const newHeaderHeight = el.$headerContainer.outerHeight() + "px";
       const newWindowHeight = containerOuterHeight + "px";
+
+      // На смартфоне компактные окна (высота меньше экрана) не должны
+      // прилипать к боковым краям. Полноэкранные и высокие окна остаются
+      // edge-to-edge. Ширину нужно пересчитать уже с учётом padding бокса,
+      // поэтому делаем один повторный проход после первичного замера.
+      if (
+        canUseMobileInset &&
+        !isMobileInsetRetry &&
+        containerOuterHeight < winHeight
+      ) {
+        el.$box.addClass("b-xpopup_mobile-inset");
+        if (fromFrame) {
+          el._resizeFrom = fromFrame;
+        }
+        win._updateContainerSizes(true);
+        return;
+      }
 
       // Вертикальное центрирование для auto/strict режимов
       const centeredTop =

@@ -1456,6 +1456,154 @@ test("focus-visible styles are defined for dialog controls", () => {
   assert.match(css, /\.b-xpopup__header-actions-toggler:focus-visible/);
 });
 
+test("mobile side inset styles are defined for compact windows", () => {
+  const css = fs.readFileSync(
+    path.join(ROOT, "src", "css", "xpopup.css"),
+    "utf8",
+  );
+  assert.match(css, /--xpopup__box_side_padding:\s*8px/);
+  assert.match(css, /\.b-xpopup__box\.b-xpopup_mobile-inset\s*\{/);
+});
+
+test("compact mobile windows keep side insets unless they fill the screen height", () => {
+  const cases = [
+    {
+      name: "compact mobile window",
+      mobile: true,
+      opts: { responsive: false },
+      height: 200,
+      expectInset: true,
+      expectWidth: "374px",
+    },
+    {
+      name: "strict compact mobile window",
+      mobile: true,
+      opts: { sizeMode: "strict" },
+      height: 200,
+      expectInset: true,
+      expectWidth: "374px",
+    },
+    {
+      name: "tall mobile window filling the viewport",
+      mobile: true,
+      opts: { responsive: false },
+      height: 900,
+      expectInset: false,
+      expectWidth: "390px",
+    },
+    {
+      name: "responsive full-height mobile window",
+      mobile: true,
+      opts: { responsive: true },
+      height: 844,
+      expectInset: false,
+      expectWidth: "390px",
+    },
+    {
+      name: "screen mode mobile window",
+      mobile: true,
+      opts: { sizeMode: "screen" },
+      height: 844,
+      expectInset: false,
+      expectWidth: "390px",
+    },
+    {
+      name: "narrow desktop window",
+      mobile: false,
+      opts: { responsive: false },
+      height: 200,
+      expectInset: false,
+      expectWidth: "390px",
+    },
+  ];
+
+  for (const item of cases) {
+    const { window, $ } = createEnv({
+      body: `<div id="mobile-popup-content" style="display:none">Content</div>`,
+    });
+
+    window.innerWidth = 390;
+    window.innerHeight = 844;
+    if (item.mobile) {
+      Object.defineProperty(window.navigator, "userAgent", {
+        value:
+          "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+        configurable: true,
+      });
+      window.ontouchstart = null;
+    } else {
+      Object.defineProperty(window.navigator, "userAgent", {
+        value:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        configurable: true,
+      });
+      delete window.ontouchstart;
+    }
+
+    const originalCss = $.fn.css;
+    const originalOuterHeight = $.fn.outerHeight;
+    $.fn.css = function (...args) {
+      if (
+        args.length === 1 &&
+        typeof args[0] === "string" &&
+        this[0] &&
+        this[0].classList &&
+        this[0].classList.contains("b-xpopup__box")
+      ) {
+        if (args[0] === "padding-left" || args[0] === "padding-right") {
+          return this[0].classList.contains("b-xpopup_mobile-inset")
+            ? "8px"
+            : "0px";
+        }
+        if (args[0] === "padding-top" || args[0] === "padding-bottom") {
+          return "0px";
+        }
+      }
+      return originalCss.apply(this, args);
+    };
+    $.fn.outerHeight = function (...args) {
+      if (
+        this[0] &&
+        this[0].classList &&
+        this[0].classList.contains("b-xpopup__content-container")
+      ) {
+        return item.height;
+      }
+      return originalOuterHeight.apply(this, args);
+    };
+
+    try {
+      $.xpopup.open({
+        type: "inline",
+        content: "#mobile-popup-content",
+        headerCaption: "Mobile",
+        width: 500,
+        boxAnimation: false,
+        bgAnimation: false,
+        resizeAnimation: false,
+        ...item.opts,
+      });
+
+      const box = window.document.querySelector(".b-xpopup__box");
+      const container = window.document.querySelector(
+        ".b-xpopup__content-container",
+      );
+      assert.equal(
+        box.classList.contains("b-xpopup_mobile-inset"),
+        item.expectInset,
+        item.name,
+      );
+      assert.equal(container.style.width, item.expectWidth, item.name);
+    } finally {
+      $.fn.css = originalCss;
+      $.fn.outerHeight = originalOuterHeight;
+      if ($.xpopup.isOpen()) {
+        $.xpopup.close();
+      }
+    }
+  }
+});
+
 test("open() returns window id and window getters expose winData", () => {
   const { window, $ } = createEnv({
     body: `<div id="pop1" style="display:none">Hello</div>`,
