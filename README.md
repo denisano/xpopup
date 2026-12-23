@@ -73,10 +73,13 @@
 
 <!-- Порядок важен: jquery.xpopup.js должен загружаться первым,
      xpopup_utils.js — до xpopup_window_ctrl.js и xpopup_types.js,
+     xpopup_window_image.js и xpopup_window_ui.js — mixin'ы контроллера окна до xpopup_window_ctrl.js,
      xpopup_gallery.js — между xpopup_window_ctrl.js и xpopup_types.js -->
 <script src="xpopup/src/js/jquery.xpopup.js"></script>
 <script src="xpopup/src/js/xpopup_utils.js"></script>
 <script src="xpopup/src/js/xpopup_storage.js"></script>
+<script src="xpopup/src/js/xpopup_window_image.js"></script>
+<script src="xpopup/src/js/xpopup_window_ui.js"></script>
 <script src="xpopup/src/js/xpopup_window_ctrl.js"></script>
 <script src="xpopup/src/js/xpopup_gallery.js"></script>
 <script src="xpopup/src/js/xpopup_types.js"></script>
@@ -169,7 +172,9 @@ xpopup/
 │       ├── jquery.xpopup.js    # Ядро, API, события (загружать первым)
 │       ├── xpopup_utils.js     # Утилиты
 │       ├── xpopup_storage.js   # Управление состоянием
-│       ├── xpopup_window_ctrl.js # Рендеринг, анимации
+│       ├── xpopup_window_image.js # Mixin: зум изображений и жесты
+│       ├── xpopup_window_ui.js # Mixin: шапка, подвал, стрелки
+│       ├── xpopup_window_ctrl.js # Рендеринг, анимации, жизненный цикл окон
 │       ├── xpopup_gallery.js  # Карусель галереи изображений
 │       ├── xpopup_types.js     # Плагины контента
 │       └── xpopup_autorun.js   # Автооткрытие по data-атрибутам и хэшу

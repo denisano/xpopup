@@ -38,6 +38,13 @@
   const WHEEL_GESTURE_GAP = 60;
   const WHEEL_IDLE_TIME = 120;
 
+  // Бюджет предзагрузки и кэша кадров: держим рядом с текущим только
+  // ограниченное окно и не выкачиваем весь альбом целиком.
+  const PRELOAD_FORWARD = 5;
+  const PRELOAD_BACKWARD = 2;
+  const PRELOAD_DELAY = 500;
+  const CACHE_LIMIT = 10;
+
   function _isOnlyImageSource(winData) {
     return !!(winData && winData.opts && winData.opts.type === "image");
   }
@@ -272,6 +279,85 @@
     // КЭШ И ПРЕДЗАГРУЗКА
     // -----------------------------------------------------------------
 
+    /**
+     * Удаляет запись кэша, отменяя незавершённую загрузку и ожидающих.
+     * Вызывается при вытеснении старых кадров и при закрытии окна.
+     */
+    _evictCacheEntry(meta, src) {
+      const cache = meta && meta.cache;
+      if (!cache) return;
+      const entry = cache[src];
+      if (!entry) return;
+
+      delete cache[src];
+
+      if (entry.waiters && entry.waiters.length) {
+        const waiters = entry.waiters;
+        entry.waiters = [];
+        waiters.forEach(function (resolve) {
+          resolve(false);
+        });
+      }
+      if (entry.img) {
+        try {
+          entry.img.onload = null;
+          entry.img.onerror = null;
+          entry.img.src = "";
+        } catch (e) {
+          /* игнорируем */
+        }
+      }
+    }
+
+    /**
+     * Ограничивает кэш CACHE_LIMIT кадрами, вытесняя самые далёкие от
+     * текущего индекса записи (кроме текущего и реально показанных в сцене).
+     */
+    _pruneCache(meta) {
+      if (!meta || !meta.cache) return;
+      const keys = Object.keys(meta.cache);
+      if (keys.length <= CACHE_LIMIT) return;
+
+      const distance = Object.create(null);
+      const items = meta.items || [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!item || !item.src) continue;
+        const key = item.src;
+        if (!meta.cache[key]) continue;
+        const d = Math.abs(i - meta.index);
+        if (distance[key] === undefined || d < distance[key]) {
+          distance[key] = d;
+        }
+      }
+
+      const candidates = keys
+        .map(function (src, order) {
+          return {
+            src: src,
+            order: order,
+            distance:
+              distance[src] === undefined ? Infinity : distance[src],
+          };
+        })
+        .sort(function (a, b) {
+          if (a.distance !== b.distance) return b.distance - a.distance;
+          return a.order - b.order;
+        });
+
+      let excess = keys.length - CACHE_LIMIT;
+      for (let i = 0; i < candidates.length && excess > 0; i++) {
+        const src = candidates[i].src;
+        const entry = meta.cache[src];
+        if (!entry) continue;
+        // Текущий кадр и кадры, вставленные в DOM сцены, не вытесняем.
+        if (distance[src] === 0) continue;
+        if (entry.img && entry.img.isConnected) continue;
+        this._evictCacheEntry(meta, src);
+        excess--;
+      }
+    }
+
     _requestItem(winData, index) {
       const meta = winData && winData._gallery;
       if (!meta || !meta.cache) return null;
@@ -293,15 +379,18 @@
       meta.cache[src] = entry;
 
       const finish = function (status) {
+        // Запись могли вытеснить из кэша, пока изображение грузилось.
+        if (meta.cache[src] !== entry) return;
         if (entry.status === status) return;
         entry.status = status;
         image.onload = null;
         image.onerror = null;
-        entry.waiters.forEach(function (resolve) {
+        const waiters = entry.waiters;
+        entry.waiters = [];
+        waiters.forEach(function (resolve) {
           // И загруженный, и ошибочный кадр считаются готовыми к показу.
           resolve(status === "loaded" || status === "error");
         });
-        entry.waiters = [];
       };
       image.onload = function () {
         finish("loaded");
@@ -310,6 +399,7 @@
         finish("error");
       };
       image.src = src;
+      this._pruneCache(meta);
       return entry;
     }
 
@@ -338,7 +428,9 @@
         previous.waiters.forEach(function (resolve) {
           resolve(true);
         });
+        previous.waiters = [];
       }
+      this._pruneCache(meta);
     }
 
     /** Помечает текущее изображение как ошибочное (после неудачного fetch). */
@@ -368,6 +460,7 @@
         });
         previous.waiters = [];
       }
+      this._pruneCache(meta);
     }
 
     isLoaded(winData, index) {
@@ -408,8 +501,8 @@
       }
 
       const total = meta.items.length;
-      const forward = Math.min(5, total - index - 1);
-      const backward = Math.min(2, index);
+      const forward = Math.min(PRELOAD_FORWARD, total - index - 1);
+      const backward = Math.min(PRELOAD_BACKWARD, index);
       for (let i = 1; i <= forward; i++) {
         this._requestItem(winData, index + i);
       }
@@ -417,28 +510,30 @@
         this._requestItem(winData, index - i);
       }
 
-      if (total > forward + backward + 1) {
+      // Догрузка оставшихся кадров имеет смысл только для небольших
+      // галерей, которые целиком помещаются в бюджет кэша.
+      if (
+        total > forward + backward + 1 &&
+        total <= CACHE_LIMIT
+      ) {
         meta.preloadTimer = setTimeout(
           function () {
             meta.preloadTimer = null;
             const current = winData._gallery;
             if (!current || current !== meta || !current.cache) return;
+            if (winData.opts.preloader === false) return;
             current.items.forEach(
               function (item, itemIndex) {
                 if (itemIndex === current.index) return;
-                if (
-                  itemIndex >= index - backward &&
-                  itemIndex <= index + forward
-                ) {
-                  return;
-                }
                 this._requestItem(winData, itemIndex);
               }.bind(this),
             );
+            this._pruneCache(current);
           }.bind(this),
-          500,
+          PRELOAD_DELAY,
         );
       }
+      this._pruneCache(meta);
     }
 
     // -----------------------------------------------------------------
@@ -1720,24 +1815,9 @@
       }
       const cache = meta.cache;
       if (cache) {
+        const gallery = this;
         Object.keys(cache).forEach(function (src) {
-          const entry = cache[src];
-          if (!entry) return;
-          if (entry.waiters && entry.waiters.length) {
-            entry.waiters.forEach(function (resolve) {
-              resolve(false);
-            });
-            entry.waiters = [];
-          }
-          if (entry.img) {
-            try {
-              entry.img.onload = null;
-              entry.img.onerror = null;
-              entry.img.src = "";
-            } catch (e) {
-              /* игнорируем */
-            }
-          }
+          gallery._evictCacheEntry(meta, src);
         });
       }
       meta.cache = null;

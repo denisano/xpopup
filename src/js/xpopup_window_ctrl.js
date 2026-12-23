@@ -7,6 +7,8 @@
   const $window = $(window);
   const $document = $(document);
   let _windowSeq = 0; //порядковый номер для генерации уникальных id окон
+  let _eventSeq = 0; //уникальный namespace глобальных обработчиков каждого бокса
+  let _fetchSeq = 0; //поколение загрузки контента для отсечения устаревших колбэков
 
   // Анимация изменения размеров окна (update/цепочки/смена опций)
   const RESIZE_ANIMATION_DURATION = 280;
@@ -93,6 +95,10 @@
       if (el.$box) {
         this._removeBoxElements(winData);
       }
+
+      // Каждый бокс владеет только своими глобальными обработчиками:
+      // закрытие одного бокса не должно снимать подписки остальных.
+      el._eventNs = ".xpopup_box_" + ++_eventSeq;
 
       el.$bg = win._getEl(
         "b-xpopup b-xpopup__bg b-xpopup__bg_box-id_" + winData.boxId,
@@ -329,6 +335,8 @@
           "_removeBoxElements:" + winData.boxId + "/ " + winData.id,
         );
 
+      this._invalidateFetch(winData);
+
       // Отписываемся от системной темы
       this._unbindThemeChangeListener(el);
 
@@ -338,6 +346,17 @@
       _cancelWaapi(el._bgAnim);
       el._boxAnim = null;
       el._bgAnim = null;
+
+      // Отменяем отложенные кадры, привязанные к этому боксу
+      if (el._sizeRaf) {
+        cancelAnimationFrame(el._sizeRaf);
+        el._sizeRaf = null;
+      }
+      if (el._scrollRaf) {
+        cancelAnimationFrame(el._scrollRaf);
+        el._scrollRaf = null;
+      }
+      el._resizeWindowPending = false;
 
       // Очищаем нативные touchmove-обработчики (блокировка pull-to-refresh)
       if (el._touchMoveHandlers) {
@@ -368,48 +387,84 @@
         el._resizeObserver = null;
       }
 
-      // Снимаем глобальные обработчики
-      $document.add($window).off($.xpopup.EVENT_NS);
+      // Снимаем только собственные глобальные обработчики этого бокса.
+      if (el._eventNs) {
+        $document.add($window).off(el._eventNs);
+        el._eventNs = null;
+      }
+    }
+
+    /**
+     * Плановый пересчёт размеров бокса в одном кадре.
+     * Объединяет resize окна и уведомления ResizeObserver, чтобы не
+     * выполнять двойную работу и не чередовать чтения/записи layout.
+     */
+    _scheduleSizeUpdate(el, fromWindowResize) {
+      if (!el) return;
+      if (fromWindowResize) {
+        el._resizeWindowPending = true;
+      }
+      if (el._sizeRaf) return;
+
+      const win = this;
+      el._sizeRaf = requestAnimationFrame(function () {
+        el._sizeRaf = null;
+        const fromWindow = !!el._resizeWindowPending;
+        el._resizeWindowPending = false;
+
+        if (
+          !el.$box ||
+          !el.$box[0] ||
+          !el.$box[0].isConnected ||
+          !el.$container ||
+          !el.$container[0]
+        ) {
+          return;
+        }
+
+        if (fromWindow) {
+          // При ресайзе окна браузера размеры пересчитываются мгновенно:
+          // прерываем плавную анимацию, чтобы не спорить с новым layout.
+          win._cancelResizeAnimation(el);
+          // Сначала компенсация скроллбара, затем замеры — чтобы геометрия
+          // окна и зума считалась по финальной ширине.
+          win._applyScrollbarCompensation();
+          win._updateBoxSize();
+        } else {
+          win._updateBoxSize();
+        }
+      });
     }
 
     _bindEventListeners(winData) {
       const st = $.xpopup.getStorage();
       const el = st.getElements();
       const win = $.xpopup.getWindowCtrl();
+      const eventNs = (el._eventNs || "") + $.xpopup.EVENT_NS;
 
       // ===================================================================
       // 1. РЕСАЙЗ ОКНА
       //    Используем requestAnimationFrame для плавности
       // ===================================================================
-      let resizeTimer;
-      $window.on("resize" + $.xpopup.EVENT_NS, function (e) {
+      $window.on("resize" + eventNs, function () {
         const st = $.xpopup.getStorage();
         const winData = st.getCurrentWindow();
         if (winData) {
           delete winData._cachedContentSize;
         }
 
-        if (resizeTimer) {
-          cancelAnimationFrame(resizeTimer);
-        }
-        resizeTimer = requestAnimationFrame(function () {
-          // При ресайзе окна браузера размеры пересчитываются мгновенно:
-          // прерываем плавную анимацию, чтобы не спорить с новым layout.
-          win._cancelResizeAnimation(st.getElements());
-          win._updateBoxSize();
-          win._applyScrollbarCompensation();
-          resizeTimer = null;
-        });
+        win._scheduleSizeUpdate(el, true);
       });
 
       // ===================================================================
       // 2. КЛАВИАТУРА (document)
       //    Esc — закрыть, стрелки — навигация по галерее
       // ===================================================================
-      $document.on("keyup" + $.xpopup.EVENT_NS, function (e) {
+      $document.on("keyup" + eventNs, function (e) {
         const st = $.xpopup.getStorage();
+        if (st.getElements() !== el) return;
         const curWinData = st.getCurrentWindow();
-        const curEl = st.getElements();
+        const curEl = el;
 
         // Esc: если изображение увеличено — сначала снимаем зум, иначе закрываем окно
         if (e.keyCode === 27 && curWinData) {
@@ -425,16 +480,25 @@
           }
         }
 
-        // Стрелки для галереи (только если нет фокуса на input/textarea/select)
-        var noFocus = $(":focus").filter("textarea,input,select").length === 0;
+        // Навигация стрелками нужна только для галереи и без фокуса в поле ввода
+        if (e.keyCode !== 37 && e.keyCode !== 39) return;
+        const active = document.activeElement;
+        const activeTag = active && active.tagName;
+        if (
+          activeTag === "TEXTAREA" ||
+          activeTag === "INPUT" ||
+          activeTag === "SELECT"
+        ) {
+          return;
+        }
 
-        if (e.keyCode === 37 && curEl.$leftArrow && noFocus) {
+        if (e.keyCode === 37 && curEl.$leftArrow) {
           // Стрелка влево — предыдущее изображение
           curEl.$leftArrow.click();
           e.stopImmediatePropagation();
           return false;
         }
-        if (e.keyCode === 39 && curEl.$rightArrow && noFocus) {
+        if (e.keyCode === 39 && curEl.$rightArrow) {
           // Стрелка вправо — следующее изображение
           curEl.$rightArrow.click();
           e.stopImmediatePropagation();
@@ -472,40 +536,59 @@
       // 4. СКРОЛЛ БОКСА — STICKY HEADER
       //    Отслеживаем залипание шапки при прокрутке
       // ===================================================================
-      el.$box.on("scroll" + $.xpopup.EVENT_NS, function (event) {
-        const st = $.xpopup.getStorage();
-        const el = st.getElements();
-        const boxData = st.getBox();
-        const winData = st.getCurrentWindow();
+      el.$box.on("scroll" + $.xpopup.EVENT_NS, function () {
+        // Несколько scroll-событий в одном кадре объединяем в один пересчёт:
+        // чтение padding-top и геометрии не должно повторяться на каждый тик.
+        if (el._scrollRaf) return;
+        el._scrollRaf = requestAnimationFrame(function () {
+          el._scrollRaf = null;
+          const st = $.xpopup.getStorage();
+          if (
+            !el.$box ||
+            !el.$box[0] ||
+            !el.$box[0].isConnected ||
+            st.getElements() !== el
+          ) {
+            return;
+          }
 
-        // Sticky header работает только когда окно готово и опция включена
-        if (boxData.windowStatus !== "ready" || !winData.opts.headerSticked) {
-          return;
-        }
+          const boxData = st.getBox();
+          const winData = st.getCurrentWindow();
 
-        // Отступ контейнера от верха бокса. Читаем каждый раз, а не кэшируем:
-        // скин или sizeMode могли измениться (например, у screen padding равен 0).
-        const containerMarginTop = parseInt(el.$box.css("padding-top")) || 0;
+          // Sticky header работает только когда окно готово и опция включена
+          if (
+            !winData ||
+            boxData.windowStatus !== "ready" ||
+            !winData.opts.headerSticked
+          ) {
+            return;
+          }
 
-        var hasStickedClass = el.$headerContainer.hasClass("_sticked");
-        var scrollTop = el.$box.scrollTop();
+          // Отступ контейнера от верха бокса. Читаем каждый раз, а не кэшируем:
+          // скин или sizeMode могли измениться (например, у screen padding равен 0).
+          const containerMarginTop =
+            parseInt(el.$box.css("padding-top")) || 0;
 
-        // Шапка прилипла, когда контейнер прокручен до её обычной позиции
-        // (на уровень верхнего отступа бокса). Проверка scrollTop > 0 важна
-        // для скинов/режимов без отступа: в самом верху шапка ещё не
-        // прилипла, и её скругления должны сохраняться.
-        var isSticked = scrollTop > 0 && scrollTop >= containerMarginTop;
+          var hasStickedClass = el.$headerContainer.hasClass("_sticked");
+          var scrollTop = el.$box.scrollTop();
 
-        if (hasStickedClass && !isSticked) {
-          el.$box.removeClass("b-xpopup_has-sticked");
-          el.$headerContainer.removeClass("_sticked");
-          el.$container.removeClass("_header-sticked");
-        }
-        if (!hasStickedClass && isSticked) {
-          el.$box.addClass("b-xpopup_has-sticked");
-          el.$headerContainer.addClass("_sticked");
-          el.$container.addClass("_header-sticked");
-        }
+          // Шапка прилипла, когда контейнер прокручен до её обычной позиции
+          // (на уровень верхнего отступа бокса). Проверка scrollTop > 0 важна
+          // для скинов/режимов без отступа: в самом верху шапка ещё не
+          // прилипла, и её скругления должны сохраняться.
+          var isSticked = scrollTop > 0 && scrollTop >= containerMarginTop;
+
+          if (hasStickedClass && !isSticked) {
+            el.$box.removeClass("b-xpopup_has-sticked");
+            el.$headerContainer.removeClass("_sticked");
+            el.$container.removeClass("_header-sticked");
+          }
+          if (!hasStickedClass && isSticked) {
+            el.$box.addClass("b-xpopup_has-sticked");
+            el.$headerContainer.addClass("_sticked");
+            el.$container.addClass("_header-sticked");
+          }
+        });
       });
 
       // ===================================================================
@@ -569,778 +652,10 @@
         el._lastContentWidth = newWidth;
         el._lastContentHeight = newHeight;
 
-        win._updateBoxSize();
+        // Пересчёт выполнится в общем кадре с resize окна, без дублирования.
+        win._scheduleSizeUpdate(el, false);
       });
       el._resizeObserver.observe(divElem);
-    }
-
-    // ===================================================================
-    // ZOOM ИЗОБРАЖЕНИЯ
-    // ===================================================================
-
-    /**
-     * Режим запуска зума из опции imageZoomTrigger.
-     * 'click' (по умолчанию) — одиночный клик/тап,
-     * 'dblclick' — двойной клик/тап,
-     * 'none' — зум полностью отключён (кнопка-лупа тоже скрывается).
-     * Дополнительно принимаем числовые алиасы: 1, 2, false/0.
-     */
-    _getImageZoomTrigger(winData) {
-      const opts = (winData && winData.opts) || {};
-      const raw = opts.imageZoomTrigger;
-      const value =
-        typeof raw === "string" ? raw.trim().toLowerCase() : raw;
-
-      if (
-        value === "none" ||
-        value === "off" ||
-        value === "false" ||
-        value === false ||
-        value === 0 ||
-        value === "0"
-      ) {
-        return "none";
-      }
-      if (
-        value === "dblclick" ||
-        value === "double" ||
-        value === "dbl" ||
-        value === 2 ||
-        value === "2"
-      ) {
-        return "dblclick";
-      }
-      // Неизвестное значение — безопасный режим по умолчанию
-      return "click";
-    }
-
-    /**
-     * Кратность зума из опций окна.
-     * false, 0 или значение <= 1 — зум отключён (возвращает 0).
-     * При imageZoomTrigger: 'none' зум также полностью отключён.
-     */
-    _getImageZoomScale(winData) {
-      const opts = (winData && winData.opts) || {};
-      if (this._getImageZoomTrigger(winData) === "none") return 0;
-
-      let value = opts.imageZoomScale;
-      if (value === undefined || value === null || value === "") {
-        value = 2;
-      }
-      if (value === false || value === 0) return 0;
-
-      const scale = parseFloat(value);
-      if (!isFinite(scale) || scale <= 1) return 0;
-      // Разумный предел на случай случайного огромного значения
-      return Math.min(scale, 10);
-    }
-
-    _isImageZoomed(el) {
-      el = el || this.getStorage().getElements();
-      const zoom = el && el._zoom;
-      return !!(zoom && zoom.scale > 1.001);
-    }
-
-    /**
-     * Базовая геометрия картинки без учёта transform.
-     * Картинка центрируется flex-слоем .b-xpopup-image__anim-layer,
-     * поэтому центр картинки совпадает с центром слоя.
-     */
-    _getZoomGeometry(img) {
-      const layer =
-        img.closest(".b-xpopup-image__anim-layer") || img.parentElement;
-      const rect = layer.getBoundingClientRect();
-      return {
-        cx: rect.left + rect.width / 2,
-        cy: rect.top + rect.height / 2,
-        layerW: rect.width,
-        layerH: rect.height,
-        baseW: img.offsetWidth,
-        baseH: img.offsetHeight,
-      };
-    }
-
-    /** Ограничивает сдвиг картинки, чтобы она не уезжала за пределы слоя */
-    _clampZoom(zoom, geom) {
-      const maxX = Math.max(0, (geom.baseW * zoom.scale - geom.layerW) / 2);
-      const maxY = Math.max(0, (geom.baseH * zoom.scale - geom.layerH) / 2);
-      zoom.x = Math.max(-maxX, Math.min(maxX, zoom.x));
-      zoom.y = Math.max(-maxY, Math.min(maxY, zoom.y));
-    }
-
-    _applyZoomTransform(img, zoom) {
-      img.style.transform =
-        zoom.scale > 1.001
-          ? "translate3d(" +
-            zoom.x.toFixed(2) +
-            "px," +
-            zoom.y.toFixed(2) +
-            "px,0) scale(" +
-            zoom.scale.toFixed(4) +
-            ")"
-          : "";
-    }
-
-    _updateZoomButton(el, zoomed) {
-      if (!el || !el.$imageActions) return;
-      const $btn = el.$imageActions.find(".b-xpopup__image-action_zoom");
-      if (!$btn.length) return;
-
-      const winData = this.getStorage().getCurrentWindow();
-      $btn
-        .toggleClass("b-xpopup__image-action_active", !!zoomed)
-        .attr("aria-pressed", zoomed ? "true" : "false")
-        .attr(
-          "title",
-          xpopupApi.t(
-            zoomed ? "Label__ZoomOut" : "Label__ZoomIn",
-            null,
-            winData,
-          ),
-        );
-    }
-
-    _applyZoomState(el, zoom) {
-      const zoomed = zoom.scale > 1.001;
-      if (zoom._appliedZoomed === zoomed) return;
-      zoom._appliedZoomed = zoomed;
-
-      if (el.$box) {
-        el.$box.toggleClass("b-xpopup-option_zoomed_true", zoomed);
-      }
-      this._updateZoomButton(el, zoomed);
-    }
-
-    /**
-     * Меняет масштаб с сохранением точки под якорем (anchorX, anchorY).
-     * Если якорь не передан — используется центр картинки.
-     */
-    _zoomTo(el, img, scale, anchorX, anchorY) {
-      const zoom = el._zoom;
-      if (!zoom) return;
-
-      const maxScale =
-        this._getImageZoomScale(this.getStorage().getCurrentWindow()) || 1;
-      const next = Math.max(1, Math.min(scale, maxScale));
-
-      if (next <= 1.001) {
-        this._resetImageZoom(el);
-        return;
-      }
-
-      const geom = this._getZoomGeometry(img);
-      const prev = zoom.scale;
-      const ax = typeof anchorX === "number" ? anchorX : geom.cx;
-      const ay = typeof anchorY === "number" ? anchorY : geom.cy;
-
-      // Экранная точка = центр картинки + scale * локальная точка + translate.
-      // Подбираем translate так, чтобы точка под якорем осталась на месте.
-      zoom.x = ax - geom.cx - (ax - geom.cx - zoom.x) * (next / prev);
-      zoom.y = ay - geom.cy - (ay - geom.cy - zoom.y) * (next / prev);
-      zoom.scale = next;
-      zoom.img = img;
-
-      this._clampZoom(zoom, geom);
-      img.classList.remove("b-xpopup-image__img_dragging");
-      this._applyZoomTransform(img, zoom);
-      this._applyZoomState(el, zoom);
-    }
-
-    _zoomToggleAt(el, img, clientX, clientY) {
-      const zoom = el._zoom;
-      if (!zoom) return;
-
-      const maxScale = this._getImageZoomScale(
-        this.getStorage().getCurrentWindow(),
-      );
-      if (maxScale <= 1) return;
-
-      if (zoom.scale > 1.001) {
-        this._resetImageZoom(el);
-      } else {
-        this._zoomTo(el, img, maxScale, clientX, clientY);
-      }
-    }
-
-    _resetImageZoom(el) {
-      el = el || this.getStorage().getElements();
-      if (!el) return;
-      const zoom = el._zoom;
-      if (!zoom) return;
-
-      if (zoom.followRaf) {
-        cancelAnimationFrame(zoom.followRaf);
-        zoom.followRaf = null;
-      }
-      zoom.followTarget = null;
-
-      if (zoom.img && document.body.contains(zoom.img)) {
-        zoom.img.style.transform = "";
-        zoom.img.classList.remove("b-xpopup-image__img_dragging");
-      }
-      zoom.img = null;
-      zoom.scale = 1;
-      zoom.x = 0;
-      zoom.y = 0;
-      zoom._appliedZoomed = false;
-
-      if (zoom.pointers) {
-        zoom.pointers.forEach(function (p, id) {
-          try {
-            if (
-              p.img &&
-              p.img.hasPointerCapture &&
-              p.img.hasPointerCapture(id)
-            ) {
-              p.img.releasePointerCapture(id);
-            }
-          } catch (e) {
-            /* игнорируем */
-          }
-        });
-        zoom.pointers.clear();
-      }
-      zoom.pinch = null;
-      zoom.drag = null;
-      zoom.lastTapTime = 0;
-
-      if (el.$box) {
-        el.$box.removeClass("b-xpopup-option_zoomed_true");
-      }
-      this._updateZoomButton(el, false);
-    }
-
-    /** Пересчитывает границы панорамирования после ресайза окна */
-    _refreshImageZoom() {
-      const el = this.getStorage().getElements();
-      const zoom = el && el._zoom;
-      if (!zoom || zoom.scale <= 1.001 || !zoom.img) return;
-      if (!document.body.contains(zoom.img)) return;
-
-      this._clampZoom(zoom, this._getZoomGeometry(zoom.img));
-      this._applyZoomTransform(zoom.img, zoom);
-    }
-
-    _destroyImageZoom(el) {
-      const zoom = el && el._zoom;
-      if (!zoom) return;
-
-      if (zoom.followRaf) {
-        cancelAnimationFrame(zoom.followRaf);
-        zoom.followRaf = null;
-      }
-
-      const h = zoom.handlers;
-      if (h && h.boxEl) {
-        h.boxEl.removeEventListener("wheel", h.wheel);
-        h.boxEl.removeEventListener("pointerdown", h.pointerDown, true);
-        h.boxEl.removeEventListener("pointermove", h.pointerMove, true);
-        h.boxEl.removeEventListener("pointerup", h.pointerUp, true);
-        h.boxEl.removeEventListener("pointercancel", h.pointerUp, true);
-        h.boxEl.removeEventListener("pointerleave", h.pointerLeave, true);
-        h.boxEl.removeEventListener("click", h.click, true);
-      }
-      if (el.$container) el.$container.off(".xpopupZoom");
-      if (el.$box) el.$box.off(".xpopupZoom");
-
-      el._zoom = null;
-    }
-
-    _initImageZoom() {
-      const win = this;
-      const st = this.getStorage();
-      const el = st.getElements();
-
-      win._destroyImageZoom(el);
-
-      const zoom = {
-        scale: 1,
-        x: 0,
-        y: 0,
-        img: null,
-        _appliedZoomed: false,
-        pointers: new Map(), // pointerId -> { x, y, img }
-        drag: null,
-        pinch: null,
-        lastTapTime: 0,
-        lastTapX: 0,
-        lastTapY: 0,
-        lastTouchTime: 0,
-        suppressDblClickUntil: 0,
-        blockSwipeUntil: 0,
-        blockClickUntil: 0,
-        suppressClickUntil: 0,
-        followRaf: null,
-        followTarget: null,
-        handlers: null,
-      };
-      el._zoom = zoom;
-
-      const $container = el.$container;
-      const $box = el.$box;
-      const boxEl = $box[0];
-
-      function isZoomEnabled() {
-        const cur = st.getCurrentWindow();
-        return (
-          !!cur &&
-          cur.opts.type === "image" &&
-          win._getImageZoomScale(cur) > 1
-        );
-      }
-
-      function getZoomImg() {
-        if (zoom.img && document.body.contains(zoom.img)) return zoom.img;
-        if (!el.$content) return null;
-        return el.$content.find(".b-xpopup-image__img")[0] || null;
-      }
-
-      /** Плавное следование картинки за курсором (через requestAnimationFrame) */
-      function scheduleFollow(target) {
-        zoom.followTarget = target;
-        if (zoom.followRaf) return;
-
-        zoom.followRaf = requestAnimationFrame(function () {
-          zoom.followRaf = null;
-          if (el._zoom !== zoom || zoom.scale <= 1.001 || !zoom.img) return;
-          if (!zoom.followTarget || !document.body.contains(zoom.img)) return;
-          if (zoom.pointers.size > 0 || zoom.pinch || zoom.drag) return;
-
-          zoom.x = zoom.followTarget.x;
-          zoom.y = zoom.followTarget.y;
-          win._clampZoom(zoom, win._getZoomGeometry(zoom.img));
-          win._applyZoomTransform(zoom.img, zoom);
-        });
-      }
-
-      /** Двойной тап по тач-устройствам (нативный dblclick на iOS ненадёжен) */
-      function handleTap(img, x, y) {
-        const now = Date.now();
-        if (
-          now - zoom.lastTapTime < 320 &&
-          Math.hypot(x - zoom.lastTapX, y - zoom.lastTapY) < 30
-        ) {
-          zoom.lastTapTime = 0;
-          win._zoomToggleAt(el, img, x, y);
-        } else {
-          zoom.lastTapTime = now;
-          zoom.lastTapX = x;
-          zoom.lastTapY = y;
-        }
-      }
-
-      function startPinch() {
-        const pts = Array.from(zoom.pointers.values());
-        if (pts.length < 2 || !pts[0].img) return;
-
-        const p1 = pts[0];
-        const p2 = pts[1];
-        zoom.img = p1.img;
-        zoom.drag = null;
-        zoom.pinch = {
-          dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1,
-          midX: (p1.x + p2.x) / 2,
-          midY: (p1.y + p2.y) / 2,
-          scale: zoom.scale,
-          x: zoom.x,
-          y: zoom.y,
-        };
-        zoom.img.classList.add("b-xpopup-image__img_dragging");
-
-        // Захватываем указатели, чтобы получать move/up за пределами картинки
-        zoom.pointers.forEach(function (p, id) {
-          try {
-            p.img.setPointerCapture(id);
-          } catch (e) {
-            /* игнорируем */
-          }
-        });
-      }
-
-      function updatePinch() {
-        const pinch = zoom.pinch;
-        if (!pinch) return;
-        const pts = Array.from(zoom.pointers.values());
-        if (pts.length < 2 || !zoom.img) return;
-
-        const p1 = pts[0];
-        const p2 = pts[1];
-        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-        const midX = (p1.x + p2.x) / 2;
-        const midY = (p1.y + p2.y) / 2;
-        const maxScale = win._getImageZoomScale(st.getCurrentWindow());
-        const geom = win._getZoomGeometry(zoom.img);
-
-        const next = Math.max(
-          1,
-          Math.min(pinch.scale * (dist / pinch.dist), maxScale),
-        );
-        // Точка под начальной серединой пальцев следует за текущей серединой
-        const px = (pinch.midX - geom.cx - pinch.x) / pinch.scale;
-        const py = (pinch.midY - geom.cy - pinch.y) / pinch.scale;
-        zoom.scale = next;
-        zoom.x = midX - geom.cx - next * px;
-        zoom.y = midY - geom.cy - next * py;
-
-        win._clampZoom(zoom, geom);
-        win._applyZoomTransform(zoom.img, zoom);
-        win._applyZoomState(el, zoom);
-      }
-
-      function onPointerDown(e) {
-        if (!isZoomEnabled()) return;
-        const img =
-          e.target && e.target.closest
-            ? e.target.closest(".b-xpopup-image__img")
-            : null;
-        if (!img) return;
-        if (e.pointerType === "mouse" && e.button !== 0) return;
-
-        zoom.img = img;
-        if (e.pointerType === "touch") {
-          zoom.lastTouchTime = Date.now();
-        }
-        zoom.pointers.set(e.pointerId, {
-          x: e.clientX,
-          y: e.clientY,
-          startX: e.clientX,
-          startY: e.clientY,
-          img: img,
-        });
-
-        if (zoom.pointers.size >= 2) {
-          startPinch();
-          e.preventDefault();
-          return;
-        }
-
-        if (zoom.scale > 1.001) {
-          zoom.drag = {
-            id: e.pointerId,
-            startX: e.clientX,
-            startY: e.clientY,
-            originX: zoom.x,
-            originY: zoom.y,
-            moved: false,
-          };
-          zoom.followTarget = null;
-          try {
-            img.setPointerCapture(e.pointerId);
-          } catch (err) {
-            /* игнорируем */
-          }
-        }
-      }
-
-      function onPointerMove(e) {
-        if (zoom.pointers.has(e.pointerId)) {
-          const p = zoom.pointers.get(e.pointerId);
-          p.x = e.clientX;
-          p.y = e.clientY;
-
-          if (zoom.pinch) {
-            updatePinch();
-            e.preventDefault();
-            return;
-          }
-
-          if (zoom.drag && zoom.drag.id === e.pointerId) {
-            const dx = e.clientX - zoom.drag.startX;
-            const dy = e.clientY - zoom.drag.startY;
-            if (
-              !zoom.drag.moved &&
-              Math.max(Math.abs(dx), Math.abs(dy)) < 4
-            ) {
-              return;
-            }
-            if (!zoom.drag.moved) {
-              zoom.drag.moved = true;
-              zoom.img.classList.add("b-xpopup-image__img_dragging");
-            }
-            zoom.x = zoom.drag.originX + dx;
-            zoom.y = zoom.drag.originY + dy;
-            win._clampZoom(zoom, win._getZoomGeometry(zoom.img));
-            win._applyZoomTransform(zoom.img, zoom);
-            e.preventDefault();
-          }
-          return;
-        }
-
-        // Следование за курсором (мышь/перо, без нажатия) при переполнении
-        if (
-          e.pointerType === "touch" ||
-          zoom.scale <= 1.001 ||
-          zoom.pointers.size > 0 ||
-          zoom.pinch ||
-          zoom.drag ||
-          (e.buttons & 1) !== 0 ||
-          !zoom.img ||
-          !document.body.contains(zoom.img)
-        ) {
-          return;
-        }
-        if (
-          e.target &&
-          e.target.closest &&
-          e.target.closest(
-            ".b-xpopup__arrow, .b-xpopup__close, .b-xpopup__image-actions",
-          )
-        ) {
-          return;
-        }
-
-        const geom = win._getZoomGeometry(zoom.img);
-        const maxX = Math.max(
-          0,
-          (geom.baseW * zoom.scale - geom.layerW) / 2,
-        );
-        const maxY = Math.max(
-          0,
-          (geom.baseH * zoom.scale - geom.layerH) / 2,
-        );
-        if (maxX === 0 && maxY === 0) return;
-
-        const nx = Math.max(
-          -1,
-          Math.min(1, (e.clientX - geom.cx) / (geom.layerW / 2 || 1)),
-        );
-        const ny = Math.max(
-          -1,
-          Math.min(1, (e.clientY - geom.cy) / (geom.layerH / 2 || 1)),
-        );
-        // Курсор правее — показываем правую часть картинки (сдвиг влево)
-        scheduleFollow({ x: -nx * maxX, y: -ny * maxY });
-      }
-
-      function onPointerUp(e) {
-        if (!zoom.pointers.has(e.pointerId)) return;
-        const pointer = zoom.pointers.get(e.pointerId);
-        zoom.pointers.delete(e.pointerId);
-        try {
-          if (
-            pointer.img &&
-            pointer.img.hasPointerCapture &&
-            pointer.img.hasPointerCapture(e.pointerId)
-          ) {
-            pointer.img.releasePointerCapture(e.pointerId);
-          }
-        } catch (err) {
-          /* игнорируем */
-        }
-
-        const img = pointer.img;
-        zoom.img = img;
-        const moved = Math.hypot(
-          e.clientX - pointer.startX,
-          e.clientY - pointer.startY,
-        );
-
-        // Завершение pinch
-        if (zoom.pinch) {
-          zoom.pinch = null;
-          zoom.blockSwipeUntil = Date.now() + 150;
-          zoom.blockClickUntil = Date.now() + 150;
-          zoom.suppressDblClickUntil = Date.now() + 350;
-
-          if (zoom.pointers.size === 1 && zoom.scale > 1.001) {
-            // Один палец остался — продолжаем как перетаскивание
-            const entry = zoom.pointers.entries().next().value;
-            const id = entry[0];
-            const p = entry[1];
-            zoom.drag = {
-              id: id,
-              startX: p.x,
-              startY: p.y,
-              originX: zoom.x,
-              originY: zoom.y,
-              moved: true,
-            };
-            if (img) {
-              img.classList.add("b-xpopup-image__img_dragging");
-              try {
-                img.setPointerCapture(id);
-              } catch (err) {
-                /* игнорируем */
-              }
-            }
-          } else {
-            if (img) img.classList.remove("b-xpopup-image__img_dragging");
-            if (zoom.scale <= 1.001) {
-              win._resetImageZoom(el);
-            } else {
-              win._applyZoomState(el, zoom);
-            }
-          }
-          return;
-        }
-
-        // Завершение перетаскивания
-        if (zoom.drag) {
-          const drag = zoom.drag;
-          zoom.drag = null;
-          if (img) img.classList.remove("b-xpopup-image__img_dragging");
-          if (drag.moved) {
-            zoom.blockSwipeUntil = Date.now() + 150;
-            zoom.blockClickUntil = Date.now() + 150;
-            zoom.suppressDblClickUntil = Date.now() + 350;
-            return;
-          }
-        }
-
-        // Тап по тач-устройствам
-        if (e.pointerType === "touch" && zoom.pointers.size === 0) {
-          if (moved > 10) {
-            zoom.lastTapTime = 0;
-            // Свайп/жест: гасим возможный синтетический click,
-            // чтобы он не запустил зум после листания
-            zoom.suppressClickUntil = Date.now() + 400;
-            return;
-          }
-
-          const trigger = win._getImageZoomTrigger(st.getCurrentWindow());
-          if (trigger === "click") {
-            // Одиночный тап: зум/сброс зума. Браузерный click после тапа
-            // подавляем, чтобы не переключить зум второй раз.
-            zoom.lastTapTime = 0;
-            zoom.suppressClickUntil = Date.now() + 400;
-            win._zoomToggleAt(el, img, e.clientX, e.clientY);
-          } else if (trigger === "dblclick") {
-            // Двойной тап: нативный dblclick на iOS ненадёжен
-            handleTap(img, e.clientX, e.clientY);
-          }
-        }
-      }
-
-      function onPointerLeave(e) {
-        if (e.pointerType === "touch") return;
-        if (zoom.scale <= 1.001 || zoom.pointers.size > 0 || !zoom.img) return;
-        scheduleFollow({ x: 0, y: 0 });
-      }
-
-      // После перетаскивания/пинча или обработанного тапа/свайпа гасим
-      // случайный click (например, чтобы не закрылся попап при
-      // closeOnContentClick или зум не переключился повторно)
-      function onClickCapture(e) {
-        const now = Date.now();
-        const img =
-          e.target && e.target.closest
-            ? e.target.closest(".b-xpopup-image__img")
-            : null;
-
-        if (zoom.blockClickUntil && now < zoom.blockClickUntil) {
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-
-        // Синтетический click после touch-тапа/свайпа — только по картинке,
-        // клики по кнопкам управления не задерживаем
-        if (zoom.suppressClickUntil && now < zoom.suppressClickUntil && img) {
-          zoom.suppressClickUntil = 0;
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-
-        // Одиночный клик мышью/пером по изображению (режим 'click')
-        if (
-          img &&
-          e.button === 0 &&
-          win._getImageZoomTrigger(st.getCurrentWindow()) === "click"
-        ) {
-          if (!isZoomEnabled()) return;
-
-          // На тач-устройстве тап уже обработан в pointerup
-          if (zoom.lastTouchTime && now - zoom.lastTouchTime < 700) {
-            zoom.suppressClickUntil = 0;
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-          }
-
-          e.preventDefault();
-          e.stopPropagation();
-          win._zoomToggleAt(el, img, e.clientX, e.clientY);
-        }
-      }
-
-      function onWheel(e) {
-        if (!isZoomEnabled()) return;
-        const img =
-          e.target && e.target.closest
-            ? e.target.closest(".b-xpopup-image__img")
-            : null;
-        if (!img) return;
-        // Не мешаем активному touch-жесту
-        if (zoom.pointers.size > 0 || zoom.pinch) return;
-        // Горизонтальный жест трекпада — листание галереи, а не зум.
-        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-
-        e.preventDefault();
-        zoom.img = img;
-
-        const maxScale = win._getImageZoomScale(st.getCurrentWindow());
-        const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-        const factor = Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0015));
-        const prev = zoom.scale;
-        const next = Math.max(1, Math.min(maxScale, prev * factor));
-        if (Math.abs(next - prev) < 0.0005) return;
-
-        if (zoom.followRaf) {
-          cancelAnimationFrame(zoom.followRaf);
-          zoom.followRaf = null;
-        }
-        zoom.followTarget = null;
-        win._zoomTo(el, img, next, e.clientX, e.clientY);
-      }
-
-      // Двойной клик мышью по изображению (только в режиме 'dblclick')
-      $container.on(
-        "dblclick.xpopupZoom",
-        ".b-xpopup-image__img",
-        function (e) {
-          if (!isZoomEnabled()) return;
-          if (win._getImageZoomTrigger(st.getCurrentWindow()) !== "dblclick")
-            return;
-          const now = Date.now();
-          if (now < zoom.suppressDblClickUntil) return;
-          if (now - zoom.lastTouchTime < 700) return; // уже обработано как двойной тап
-          e.preventDefault();
-          e.stopPropagation();
-          win._zoomToggleAt(el, this, e.clientX, e.clientY);
-        },
-      );
-
-      // Кнопка-лупа в панели действий
-      $box.on(
-        "click.xpopupZoom",
-        ".b-xpopup__image-action_zoom",
-        function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!isZoomEnabled()) return;
-          const img = getZoomImg();
-          if (!img) return;
-          win._zoomToggleAt(el, img, null, null);
-        },
-      );
-
-      zoom.handlers = {
-        boxEl: boxEl,
-        wheel: onWheel,
-        pointerDown: onPointerDown,
-        pointerMove: onPointerMove,
-        pointerUp: onPointerUp,
-        pointerLeave: onPointerLeave,
-        click: onClickCapture,
-      };
-      boxEl.addEventListener("wheel", onWheel, { passive: false });
-      boxEl.addEventListener("pointerdown", onPointerDown, true);
-      boxEl.addEventListener("pointermove", onPointerMove, true);
-      boxEl.addEventListener("pointerup", onPointerUp, true);
-      boxEl.addEventListener("pointercancel", onPointerUp, true);
-      boxEl.addEventListener("pointerleave", onPointerLeave, true);
-      boxEl.addEventListener("click", onClickCapture, true);
     }
 
     /**
@@ -1622,7 +937,10 @@
 
       //Дадим возможность плагинам внести свои изменения
       //Например, ajax плагин здесь сможет установить content=$(winData.triggerEl).attr(href);
-      $.xpopup.pluginInvokeAll("window_settings_alter", o);
+      $.xpopup.pluginInvokeAll("window_settings_alter", o, {
+        winData: windowData,
+        type: o.type,
+      });
 
       return o;
     }
@@ -1743,6 +1061,38 @@
     }
 
     /**
+     * Проверяет, что загрузка всё ещё актуальна: окно не заменено,
+     * бокс не закрывается и токен поколения не устарел.
+     */
+    _isFetchCurrent(winData, token) {
+      if (!winData || token === undefined || token === null) return false;
+      if (winData._renderToken !== token) return false;
+
+      const st = this.getStorage();
+      const box = st.findBoxById(winData.boxId);
+      if (!box || box.status === "closing" || box.status === "closed") {
+        return false;
+      }
+      return st.getBoxNewWindow(winData.boxId) === winData;
+    }
+
+    /**
+     * Отменяет отложенные колбэки загрузки и помечает текущее поколение
+     * устаревшим, чтобы запоздалый ответ не отрисовал чужое окно.
+     */
+    _invalidateFetch(winData) {
+      if (!winData) return;
+      winData._renderToken = null;
+      const id = winData.id;
+      if (id !== undefined && id !== null) {
+        xpopupApi.cancelDelayed("fetchAndBuildContent_" + id);
+        xpopupApi.cancelDelayed(
+          "XpopupInlineContent._fetchAndBuildContent_" + id,
+        );
+      }
+    }
+
+    /**
      * Начинаем процесс получения данных для отображения в боксе.
      *
      * @param  data [description]
@@ -1753,6 +1103,28 @@
       const boxData = st.getBox();
       const newWinData = st.getBoxNewWindow();
       const el = st.getElements();
+
+      if (!newWinData) return;
+
+      // Отменяем возможные отложенные колбэки прошлой загрузки этого окна
+      // и выдаём новому запросу собственный токен актуальности.
+      win._invalidateFetch(newWinData);
+      const fetchToken = ++_fetchSeq;
+      newWinData._renderToken = fetchToken;
+      const isFetchCurrent = function () {
+        return win._isFetchCurrent(newWinData, fetchToken);
+      };
+      const successCallback = function (winData, beforeRenderCallback) {
+        if (!isFetchCurrent()) return;
+        if (beforeRenderCallback) beforeRenderCallback(winData);
+        win._renderContent(winData, fetchToken);
+      };
+      const errorCallback = function (winData, errMsg, beforeRenderCallback) {
+        if (!isFetchCurrent()) return;
+        if (beforeRenderCallback) beforeRenderCallback(winData);
+        win.setWindowStatus("error", errMsg);
+        win._renderContent(winData, fetchToken);
+      };
 
       if (!boxData.status) {
         win._buildBoxElements(newWinData);
@@ -1775,7 +1147,7 @@
 
       // Обычное поведение без задержки
       if (newWinData.opts.html) {
-        win._renderContent();
+        win._renderContent(newWinData, fetchToken);
       } else {
         const plugin = $.xpopup.pluginGetContentTypePlugin(
           newWinData.opts.type,
@@ -1795,19 +1167,13 @@
               newWinData,
             ),
           );
-          win._renderContent();
+          win._renderContent(newWinData, fetchToken);
           return;
         }
         plugin.fetchAndBuildContent(
-          function (winData, beforeRenderCallback) {
-            if (beforeRenderCallback) beforeRenderCallback(winData);
-            win._renderContent();
-          },
-          function (winData, errMsg, beforeRenderCallback) {
-            if (beforeRenderCallback) beforeRenderCallback(winData);
-            win.setWindowStatus("error", errMsg);
-            win._renderContent();
-          },
+          successCallback,
+          errorCallback,
+          isFetchCurrent,
         );
       }
     }
@@ -1817,21 +1183,30 @@
      *
      * @return {[type]}                   [description]
      */
-    _renderContent() {
+    _renderContent(expectedWinData, expectedToken) {
       const win = this;
       const st = this.getStorage();
       const oldWinData = st.getCurrentWindow();
-      const newWinData = st.getBoxNewWindow();
+      const newWinData = expectedWinData || st.getBoxNewWindow();
 
       if (xpopupApi.isDebug())
         console.debug(
           "_renderContent, boxData.status:",
           st.getBox().status,
           "newWinData.id:",
-          st.getBoxNewWindow()?.id,
+          newWinData?.id,
         );
 
       if (!newWinData) {
+        return;
+      }
+
+      // Страховка от запоздалых/чужих колбэков загрузки
+      if (
+        expectedWinData &&
+        expectedToken !== undefined &&
+        !win._isFetchCurrent(expectedWinData, expectedToken)
+      ) {
         return;
       }
 
@@ -2457,6 +1832,10 @@
       const st = this.getStorage();
       const el = st.getElements();
 
+      // Старая загрузка больше не актуальна: её ответ не должен
+      // отрисоваться поверх нового контента.
+      this._invalidateFetch(winData);
+
       // Новый update() во время анимации размера отменяет её: окно
       // фиксирует текущий (итоговый) размер, пока грузится новый контент.
       this._cancelResizeAnimation(el);
@@ -2723,6 +2102,9 @@
         return false;
       }
 
+      // Не даём незавершённой загрузке отрисоваться после начала закрытия
+      win._invalidateFetch(winData);
+
       // Бокс уже закрывается или закрыт — повторный вызов ничего не делает.
       // Иначе события и анимации продублируются (например, при повторных
       // вызовах close() до завершения анимации).
@@ -2814,10 +2196,6 @@
           $boxHtmlContainer
             .removeClass("b-html-xpopup")
             .removeClass("b-html-xpopup_scrollable");
-          $document.off(
-            "keyup" + $.xpopup.EVENT_NS + " focusin" + $.xpopup.EVENT_NS,
-          );
-          $document.add($window).off($.xpopup.EVENT_NS);
           $.xpopup.emit($.xpopup.EVENT_POPUP_CLOSED);
         }
         // Статус нужно снять ДО удаления бокса: после deleteBox() активным
@@ -2917,6 +2295,7 @@
 
         // Освобождаем ресурсы окна (запрос, изображение) и возвращаем
         // detach-элементы контента на исходное место в документе
+        this._invalidateFetch(winData);
         $.xpopup.emit($.xpopup.EVENT_WINDOW_DISPOSE_BEFORE);
         const plugin = $.xpopup.pluginGetContentTypePlugin(winData.opts.type);
         if (plugin && typeof plugin.disposeContent === "function") {
@@ -3219,6 +2598,27 @@
         timing,
       );
 
+      // Анимация открытия двигает/масштабирует слой бокса: если пользователь
+      // успел сзумить картинку во время анимации, после неё нужно заново
+      // замерить геометрию и пересчитать границы панорамирования.
+      if (
+        animationType === "box-open" &&
+        animation &&
+        animation.finished &&
+        typeof animation.finished.then === "function"
+      ) {
+        const win = this;
+        animation.finished.then(
+          function () {
+            if ($.xpopup.getStorage().getElements() !== el) return;
+            win._refreshImageZoom();
+          },
+          function () {
+            /* анимация отменена */
+          },
+        );
+      }
+
       // Возвращаем Promise, который резолвится после завершения
       return animation && animation.finished ? animation.finished : null;
     }
@@ -3314,515 +2714,6 @@
       }
 
       return null;
-    }
-
-    _buildHeader($headerContainer, calcMode) {
-      const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
-      const type = winData.opts.type;
-
-      let hasHeader = false;
-
-      if (!calcMode) {
-        // Новая шапка добавляется в НАЧАЛО контейнера, а удалением старой
-        // занимается disposeContent(). Если dispose не был вызван (перерисовка
-        // того же окна, совпадение id окон), старые шапки оставались в DOM и
-        // накапливались — в цепочках окон было видно несколько шапок сразу.
-        // Очищаем контейнер от прошлых шапок явно. Кнопка закрытия
-        // (b-xpopup__close) при этом не затрагивается.
-        $headerContainer.children(".b-xpopup__header").remove();
-        el.$header = null;
-      }
-
-      if (winData.opts.headerCaption && !winData.opts.headerHide) {
-        let caption = winData.opts.headerCaption;
-        let captionIsSelector = winData.opts.headerCaptionIsSelector ?? false;
-        let headerCaption = null;
-        let headerIcon = "";
-        let headerBack = "";
-        let headerActions = "";
-        let headerClasses = "b-xpopup__header";
-
-        if (caption) {
-          if (
-            captionIsSelector &&
-            typeof caption === "string" &&
-            caption.charAt(0) === "."
-          ) {
-            caption = $(caption, winData.opts.html).html();
-          } else {
-            caption =
-              "<span class='b-xtip' title='" +
-              caption +
-              "'>" +
-              caption +
-              "</span>";
-          }
-        }
-
-        if (type !== "image") {
-          if (winData.opts.headerSticked) {
-            $headerContainer.addClass("b-xpopup-stick-top");
-          }
-          if (winData.opts.headerSubcaption) {
-            let subcaption = winData.opts.headerSubcaption;
-            if (typeof subcaption === "string" && subcaption.charAt(0) === ".") {
-              subcaption = $(subcaption, winData.opts.html).html();
-            }
-            if (subcaption) {
-              headerCaption =
-                "<div class='b-xpopup__header-caption'>" +
-                caption +
-                "<div class='b-xpopup__header-subcaption'>" +
-                subcaption +
-                "</div></div>";
-              headerClasses += " b-xpopup__header_has-subcaption";
-            }
-          }
-          if (!headerCaption) {
-            headerCaption =
-              "<div class='b-xpopup__header-caption'>" + caption + "</div>";
-          }
-          if (winData.opts.headerIcon) {
-            headerIcon =
-              "<div class='b-xpopup__header-icon'>" +
-              winData.opts.headerIcon +
-              "</div>";
-            headerClasses += " b-xpopup__header_has-icon";
-          }
-          if (winData.opts.backBtn && winData.parentId) {
-            const iconTitle = xpopupApi.t("Label__Back", null, winData);
-
-            headerBack =
-              "<span title='" +
-              iconTitle +
-              "' class='b-xpopup__back b-xpopup-action b-xpopup-action_type_back'><span class='b-xpopup-ico b-xpopup-ico_back'></span></span>";
-            headerClasses += " b-xpopup__header_has-back";
-          }
-
-          if (
-            !calcMode &&
-            !winData.opts.headerActionsHide &&
-            winData.opts.headerActions
-          ) {
-            const iconTitle = xpopupApi.t("Label__Actions", null, winData);
-
-            headerActions = "<div class='b-xpopup__header-actions'>";
-            headerActions +=
-              "<div class='b-xpopup__header-actions-toggler' role='button'><span class='b-xpopup-ico b-xpopup-ico_actions'></span><span class='b-xpopup__header-actions-toggler-text'>" +
-              iconTitle +
-              "</span></div>";
-            headerActions += "<ul class='b-xpopup__header-actions-items'>";
-
-            winData.opts.headerActions.forEach(function (action, index) {
-              action.type = action.type || "link";
-              if (action.type === "separator") {
-                headerActions +=
-                  "<li class='b-xpopup__header-actions-divider' role='separator' />";
-              } else if (action.type === "header") {
-                headerActions +=
-                  "<li class='b-xpopup__header-actions-header'>" +
-                  action.title +
-                  "</li>";
-              } else {
-                action.attributes = action.attributes || {};
-                action.attributes.class = action.attributes.class || "";
-                action.attributes.class =
-                  "b-xpopup__header-action-link " + action.attributes.class;
-
-                let icon = "";
-                if (action.iconClass) {
-                  icon = "<i class='" + action.iconClass + "' ></i> ";
-                }
-                let hint = "";
-                if (action.hint) {
-                  hint =
-                    "<span class='b-xpopup-ico b-xpopup-ico_question __hint-icon' title='" +
-                    action.hint +
-                    "' ></span>";
-                }
-                if (icon || hint) {
-                  action.attributes.class += " _has-icons";
-                }
-
-                let attrs = "";
-                Object.keys(action.attributes).forEach((key) => {
-                  attrs += " " + key + "='" + action.attributes[key] + "' ";
-                });
-
-                headerActions += "<li class='b-xpopup__header-action'>";
-                headerActions += "<a href='" + action.url + "' " + attrs;
-                headerActions += " >";
-                headerActions += icon + action.title + hint;
-                headerActions += "</a>";
-                headerActions += "</li>";
-              }
-            });
-            headerActions += "</ul>";
-            headerActions += "</div>";
-            headerClasses += " b-xpopup__header_has-actions";
-          }
-
-          const $header = $(
-            "<div class='" +
-              headerClasses +
-              "'>" +
-              headerBack +
-              headerIcon +
-              headerCaption +
-              headerActions +
-              "</div>",
-          ).prependTo($headerContainer);
-          if (!calcMode) {
-            $header
-              .find(".b-xpopup__header-actions-toggler")
-              .on("click", function () {
-                $(this).next(".b-xpopup__header-actions-items").toggle();
-              });
-            el.$header = $header;
-          }
-          hasHeader = true;
-        }
-      }
-
-      // ===================================================================
-      // СОЗДАНИЕ КНОПКИ ЗАКРЫТИЯ
-      // Логика выбора режима:
-      // - 'none'         — кнопка не отображается
-      // - 'inside'       — внутри контейнера (шапки или контента)
-      // - 'outside'      — снаружи контейнера, рядом с верхним правым углом
-      // - 'screen'       — фиксированно в углу экрана (для image/screen режимов)
-      // - 'auto'         — автоматический выбор:
-      //      - есть header → inside
-      //      - screen-режим или image → screen
-      //      - иначе → outside
-      // ===================================================================
-      if (!calcMode) {
-        if (el.$closeBtn) {
-          el.$closeBtn.remove();
-        }
-
-        let closeBtnType = null;
-        if (winData.opts.closeBtnType !== "none") {
-          closeBtnType = winData.opts.closeBtnType;
-
-          // Автоматический выбор режима
-          if (closeBtnType === "auto") {
-            if (hasHeader) {
-              // Есть шапка — кнопка внутри неё
-              closeBtnType = "inside";
-            } else if (
-              winData.opts.sizeMode === "screen" ||
-              winData.opts.type === "image"
-            ) {
-              // Полноэкранный режим — фиксированная кнопка
-              closeBtnType = "screen";
-            } else {
-              // Маленькое окно без шапки — снаружи контейнера
-              closeBtnType = "outside";
-            }
-          }
-        }
-
-        // Создаём кнопку в зависимости от режима
-        switch (closeBtnType) {
-          case "inside":
-            // Внутри контейнера (шапки или контента)
-            el.$closeBtn = $(
-              '<span type="button" class="b-xpopup__close b-xpopup__close_type_inside"><span class="b-xpopup-ico b-xpopup-ico_close"></span></span>',
-            );
-            if (hasHeader) {
-              el.$closeBtn.appendTo($headerContainer);
-            } else {
-              el.$closeBtn.appendTo(el.$contentContainer);
-            }
-            break;
-
-          case "outside":
-            // Снаружи контейнера, рядом с верхним правым углом
-            // Крепим к $box, чтобы overflow:hidden на контейнере не обрезал кнопку
-            // Позиционирование задаётся через CSS-переменные, которые обновляются при ресайзе
-            el.$closeBtn = $(
-              '<span type="button" class="b-xpopup__close b-xpopup__close_type_outside"><span class="b-xpopup-ico b-xpopup-ico_close"></span></span>',
-            );
-            el.$closeBtn.appendTo(el.$box);
-            break;
-
-          case "screen":
-            // Фиксированная кнопка в углу экрана (для image и полноэкранных)
-            el.$closeBtn = $(
-              '<span type="button" class="b-xpopup__close b-xpopup__close_type_screen"><span class="b-xpopup-ico b-xpopup-ico_close"></span></span>',
-            );
-            el.$closeBtn.appendTo(el.$box);
-            break;
-
-          // case 'none' — кнопка не создаётся
-        }
-      }
-
-      return hasHeader;
-    }
-
-    _buildFooter(appendTo) {
-      const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
-
-      // Старый футер удаляет disposeContent(); подстрахуемся и очистим
-      // контейнер явно, чтобы футеры не накапливались при пропущенном dispose.
-      $(appendTo).children(".b-xpopup__footer").remove();
-      el.$footer = null;
-
-      if (winData.opts.footerActions && !winData.opts.footerHide) {
-        const $footer = $("<div>").addClass("b-xpopup__footer");
-
-        // Добавляем кастомные классы футера, если переданы
-        if (typeof winData.opts.footerClasses === "string") {
-          $footer.addClass(winData.opts.footerClasses);
-        }
-
-        // Группируем кнопки по позициям
-        const groups = {
-          left: [], // кнопки слева
-          center: [], // кнопки по центру
-          right: [], // кнопки справа (по умолчанию)
-        };
-
-        // Распределяем кнопки по группам
-        winData.opts.footerActions.forEach(function (item) {
-          const position = item.position || "right"; // по умолчанию right
-          if (!groups[position]) {
-            groups[position] = [];
-          }
-          groups[position].push(item);
-        });
-
-        // Создаём контейнеры для каждой группы
-        const positions = ["left", "center", "right"];
-
-        positions.forEach(function (position) {
-          const items = groups[position];
-          if (!items || items.length === 0) return;
-
-          // Создаём обёртку группы
-          const $group = $("<div>").addClass("b-xpopup__footer-group");
-
-          // Добавляем класс позиционирования
-          $group.addClass("b-xpopup__footer-group_" + position);
-
-          // Создаём кнопки внутри группы
-          items.forEach(function (item) {
-            const $action = $("<a>");
-            $action.addClass("b-xpopup__footer-action");
-
-            // Обработка xtype: 'close' — создаём кнопку закрытия
-            if (typeof item.xtype === "string") {
-              if (item.xtype === "close") {
-                item.href = "javascript:void(0);";
-                $action.addClass("b-xpopup-action b-xpopup-action_type_close");
-                if (!item.text) {
-                  const iconTitle = xpopupApi.t("Label__Close", null, winData);
-
-                  item.text = iconTitle;
-                }
-                if (!item.classes) {
-                  $action.addClass("btn btn-default");
-                }
-              }
-            }
-
-            // Применяем CSS-классы
-            if (typeof item.classes === "string") {
-              $action.addClass(item.classes);
-            }
-
-            // Применяем href
-            if (typeof item.href === "string") {
-              $action.attr("href", item.href);
-            }
-
-            // Применяем текст
-            if (typeof item.text === "string") {
-              $action.text(item.text);
-            }
-
-            // Применяем data-атрибуты
-            if (Array.isArray(item.attrs)) {
-              item.attrs.forEach(function (attr) {
-                $action.attr(attr.name, attr.value);
-              });
-            }
-
-            $group.append($action);
-          });
-
-          $footer.append($group);
-        });
-
-        $footer.appendTo(appendTo);
-        el.$footer = $footer;
-
-        return true;
-      }
-      return false;
-    }
-
-    _updateArrow(type) {
-      const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
-      if (!winData || !winData.opts) return;
-      const opts = winData.opts;
-
-      let $arrow = null;
-      let arrowData = null;
-      let $arrowTrigger = null;
-      let galleryArrow = null;
-
-      //Сформируем стрелку
-      if (opts[type + "ArrowData"]) {
-        arrowData = opts[type + "ArrowData"];
-      } else if (opts[type + "ArrowUrl"]) {
-        arrowData = arrowData || {};
-        arrowData["content"] = opts[type + "ArrowUrl"];
-      } else if (opts[type + "ArrowTrigger"]) {
-        $arrowTrigger = $(opts[type + "ArrowTrigger"]);
-      } else if (opts.type === "image") {
-        // Навигация внутри галереи изображений (локальная карусель)
-        const gallery = $.xpopup.pluginGet("gallery");
-        if (gallery && typeof gallery.getArrowInfo === "function") {
-          galleryArrow = gallery.getArrowInfo(winData, type);
-        }
-      }
-
-      if (arrowData || $arrowTrigger || galleryArrow) {
-        if (opts[type + "ArrowTitle"]) {
-          if (arrowData || $arrowTrigger) {
-            arrowData = arrowData || {};
-            arrowData.headerCaption = opts[type + "ArrowTitle"];
-          } else if (galleryArrow) {
-            galleryArrow = {
-              direction: galleryArrow.direction,
-              targetIndex: galleryArrow.targetIndex,
-              title: opts[type + "ArrowTitle"],
-            };
-          }
-        }
-
-        const arrowClasses =
-          "b-xpopup__arrow b-xpopup__arrow_" +
-          type +
-          "  b-xpopup-option_close_off";
-        const iconClass =
-          type === "left"
-            ? "b-xpopup-ico_arrow-left"
-            : "b-xpopup-ico_arrow-right";
-        $arrow = $(
-          "<span class='" +
-            arrowClasses +
-            "' >" +
-            "<span class='b-xpopup__arrow-icon'>" +
-            "<span class='b-xpopup-ico " +
-            iconClass +
-            "'></span>" +
-            "</span>" +
-            "</span>",
-        );
-        let arrowTitle = null;
-        if ($arrowTrigger) {
-          arrowTitle = $arrowTrigger.attr("title");
-        } else if (galleryArrow) {
-          arrowTitle = galleryArrow.title;
-        }
-        if (arrowTitle) {
-          $arrow.find(".b-xpopup__arrow-icon").attr("title", arrowTitle);
-        }
-
-        if (galleryArrow && !arrowData && !$arrowTrigger) {
-          // Листание галереи: переход в локальной сцене без нового окна
-          $arrow.click(function (event) {
-            if (event) {
-              event.preventDefault();
-              event.stopPropagation();
-            }
-            const gallery = $.xpopup.pluginGet("gallery");
-            if (gallery && typeof gallery.go === "function") {
-              gallery.go(type);
-            }
-          });
-        } else {
-          //начало листания (и анимации смены кадров) для явных стрелок
-          $arrow.click(function () {
-            arrowData = arrowData || {};
-
-            // ===================================================================
-            // Нужно, чтобы при открытии следующего окна новый winData наследовал
-            // все пользовательские опции от текущего окна.
-            // ===================================================================
-            const inheritOpts = [
-              "skin",
-              "skinMod",
-              "darkMode",
-              "boxAnimation",
-              "boxAnimationOpen",
-              "boxAnimationClose",
-              "resizeAnimation",
-              "bgAnimation",
-              "closeBtnType",
-              "closeOnBgClick",
-              "closeOnEsc",
-              "galleryLoop",
-              "imageShareAction",
-              "imageDownloadAction",
-              "imageZoomScale",
-              "imageZoomTrigger",
-              "imageZoomAction",
-              "modal",
-              "preloader",
-              "bodyScrollable",
-              "responsive",
-            ];
-
-            inheritOpts.forEach(function (key) {
-              if (opts[key] !== undefined && arrowData[key] === undefined) {
-                arrowData[key] = opts[key];
-              }
-            });
-
-            arrowData.clickedArrow = type;
-
-            $.xpopup.open(arrowData, $arrowTrigger);
-          });
-        }
-
-        // подсветка активной стрелки (последнее направление листания)
-        // Если это направление совпадает с последним кликом — делаем стрелку ярче
-        const lastClickedArrow = opts.clickedArrow;
-        if (lastClickedArrow === type) {
-          $arrow.addClass("b-xpopup__arrow_active");
-        }
-      }
-
-      //Обновим стрелку и её контейнер
-      const $type = "$" + type;
-      if (el[$type + "Arrow"]) {
-        el[$type + "Arrow"].remove();
-      }
-      el[$type + "Arrow"] = $arrow;
-
-      if ($arrow) {
-        // ВАЖНО: для типа image стрелки вставляются в $box,
-        // чтобы не анимироваться вместе с контентом при смене кадров.
-        // Для остальных типов — как раньше, в $container.
-        // if (winData.opts.type === "image") {
-        //   el.$box.append(el[$type + "Arrow"]);
-        // } else if (el.$container) {
-        //   el.$container.append(el[$type + "Arrow"]);
-        // }
-        //теперь так:
-        el.$box.append(el[$type + "Arrow"]);
-      }
     }
 
     /**
@@ -4071,6 +2962,9 @@
         winData.opts.sizeMode !== "strict" &&
         xpopupUtils.isPhone()
       );
+
+      // Сначала оба изменения стилей, затем чтение вычисленного padding:
+      // браузер пересчитает layout один раз, без чередования запись/чтение.
       el.$box.toggleClass("b-xpopup_responsive", isResponsive);
       el.$contentContainer.css("min-height", "");
 
@@ -4247,19 +3141,29 @@
       // ===================================================================
       const $sizeHolder = el.$container.find(".b-xpopup__size-holder");
       if ($sizeHolder.length > 0) {
+        const holderWidth = el.$container.width();
+        const holderHeight =
+          el.$container.height() - (el.$header ? el.$header.height() : 0);
         $sizeHolder.css({
-          width: el.$container.width(),
-          height:
-            el.$container.height() - (el.$header ? el.$header.height() : 0),
+          width: holderWidth,
+          height: holderHeight,
         });
       }
+
+      // ===================================================================
+      // ЧТЕНИЕ ГЕОМЕТРИИ ПЕРЕД ЗАПИСЬЮ СТИЛЕЙ
+      // ===================================================================
+      const currentContainerHeight = el.$container.height();
+      const boxEl = el.$box.get(0);
+      const newWindowHeight = el.$container.outerHeight() + "px";
+      const newHeaderHeight = el.$headerContainer.outerHeight() + "px";
 
       // ===================================================================
       // УПРАВЛЕНИЕ СКРОЛЛОМ БОКСА
       // Если высота попапа <= высоты окна — скрываем скролл
       // Если больше — показываем вертикальную полосу прокрутки
       // ===================================================================
-      if (el.$container.height() <= winHeight) {
+      if (currentContainerHeight <= winHeight) {
         el.$box.css({
           overflowX: "hidden",
           overflowY: "hidden",
@@ -4275,9 +3179,6 @@
       // CSS-ПЕРЕМЕННЫЕ БОКСА
       // Обновляем переменные для использования в CSS-стилях содержимого
       // ===================================================================
-      const boxEl = el.$box.get(0);
-      const newWindowHeight = el.$container.outerHeight() + "px";
-      const newHeaderHeight = el.$headerContainer.outerHeight() + "px";
       // Обновляем переменные только при реальном изменении значений
       if (
         boxEl.style.getPropertyValue("--xpopup-window-height") !==
@@ -4529,6 +3430,13 @@
       return dim;
     }
   } /* XpopupWindowCtrl end */
+
+  // Подключаем методы-модули (mixin'ы), зарегистрированные в
+  // xpopup_window_image.js и xpopup_window_ui.js до этого файла.
+  const windowCtrlMixins = $.xpopup._windowCtrlMixins || {};
+  Object.keys(windowCtrlMixins).forEach(function (name) {
+    Object.assign(XpopupWindowCtrl.prototype, windowCtrlMixins[name]);
+  });
 
   $.xpopup.registerPlugin("window_ctrl", new XpopupWindowCtrl());
 

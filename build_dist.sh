@@ -22,6 +22,8 @@ mkdir -p dist/js dist/css
   -- src/js/jquery.xpopup.js \
   src/js/xpopup_utils.js \
   src/js/xpopup_storage.js \
+  src/js/xpopup_window_image.js \
+  src/js/xpopup_window_ui.js \
   src/js/xpopup_window_ctrl.js \
   src/js/xpopup_gallery.js \
   src/js/xpopup_types.js \

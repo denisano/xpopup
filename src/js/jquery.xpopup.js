@@ -30,6 +30,10 @@
       this.EVENT_WINDOW_AJAX_REQUEST_BEFORE =
         "xpopup_window_ajax_request_before"; //После того как новый контент добавлен в бокс
 
+      // Стек активных контекстов хуков (для getWindowData(true) и
+      // безопасных вложенных вызовов pluginInvokeAll).
+      this._hookContextStack = [];
+
       this.CLASS_BOX = "b-xpopup";
       this.CLASS_LOADING = "b-xpopup_status_loading";
       this.CLASS_READY = "b-xpopup_status_ready";
@@ -380,20 +384,19 @@
         return xpopupApi.getStorage();
       };
 
-      // Возвращает опции текущего (или ещё собираемого) окна.
+      // Возвращает опции переданного окна, опции собираемого окна при
+      // вызове getWindowData(true) внутри хука, либо опции текущего окна.
       plugin.getWindowData = function (checkNewData) {
-        const st = this.getStorage();
-        const boxWindow = st.getBoxWindow();
-        const boxWindowOpts = (boxWindow && boxWindow.opts) || {};
-        let data = null;
-
-        if (checkNewData) {
-          data = this.newWindowData;
-          data = data || boxWindowOpts;
-        } else {
-          data = boxWindowOpts;
+        if (checkNewData && typeof checkNewData === "object") {
+          return checkNewData.opts || checkNewData;
         }
-        return data;
+        if (checkNewData === true) {
+          const ctx = xpopupApi._getActiveHookContext();
+          if (ctx && ctx.options) return ctx.options;
+        }
+        const st = this.getStorage();
+        const current = st.getCurrentWindow() || st.getBoxWindow();
+        return (current && current.opts) || {};
       };
 
       this.plugins = this.plugins || {};
@@ -425,48 +428,101 @@
       return null;
     }
 
-    pluginInvokeAll(hookName, newWindowData) {
+    /**
+     * Вызывает хук у текущего типа контента и у остальных плагинов.
+     *
+     * Обработчик получает явный контекст (не зависит от общего состояния
+     * плагина, поэтому вложенные вызовы и исключения безопасны):
+     *   {
+     *     hook: string,          // имя хука, например "window_ready"
+     *     data: any,             // payload события (может быть undefined)
+     *     options: object|null,  // собираемые опции для "window_settings_alter"
+     *     winData: object|null,  // данные целевого/текущего окна
+     *     elements: object,      // DOM-элементы активного бокса
+     *   }
+     *
+     * @param {string} hookName
+     * @param {*} data
+     * @param {{winData?: object, type?: string, elements?: object}} [context]
+     */
+    pluginInvokeAll(hookName, data, context) {
       const st = this.getStorage();
       const utils = this.getUtils();
-      const curWindowData =
-        newWindowData || (st.getBoxWindow() && st.getBoxWindow().opts);
+      const ctxInput = context || {};
+      const boxWindow = st.getBoxWindow();
+      const winData =
+        ctxInput.winData !== undefined
+          ? ctxInput.winData
+          : st.getCurrentWindow() || boxWindow;
 
-      if (!curWindowData || !curWindowData.type) return;
-
-      const handlerName = utils.camelize("on_" + hookName); //window_settings_alter -> onWindowSettingsAlter
-
-      //сначала выполним на плагине текущего типа
-      const plugin = this.pluginGetContentTypePlugin(curWindowData.type);
-      if (plugin && typeof plugin[handlerName] === "function") {
-        if (newWindowData) {
-          plugin.newWindowData = newWindowData;
-        }
-        plugin[handlerName].call(plugin);
-        if (newWindowData) {
-          plugin.newWindowData = null;
+      let type = ctxInput.type;
+      if (!type) {
+        if (
+          hookName === "window_settings_alter" &&
+          data &&
+          typeof data === "object" &&
+          data.type
+        ) {
+          type = data.type;
+        } else if (winData && winData.opts && winData.opts.type) {
+          type = winData.opts.type;
+        } else if (boxWindow && boxWindow.opts && boxWindow.opts.type) {
+          type = boxWindow.opts.type;
         }
       }
 
-      //пробежимся по остальным активным плагинам
+      const hookCtx = {
+        hook: hookName,
+        data: data,
+        options:
+          hookName === "window_settings_alter" && data && typeof data === "object"
+            ? data
+            : null,
+        winData: winData || null,
+        elements: ctxInput.elements || st.getElements(),
+      };
+
+      const handlerName = utils.camelize("on_" + hookName); //window_settings_alter -> onWindowSettingsAlter
+
+      // Сначала выполняем на плагине текущего типа контента.
+      if (type) {
+        const plugin = this.pluginGetContentTypePlugin(type);
+        this._callPluginHook(plugin, handlerName, hookCtx);
+      }
+
+      // Затем по остальным активным плагинам (другие content_type не трогаем:
+      // их хук относится к окнам их собственного типа).
       Object.keys(this.plugins || {}).forEach((pluginName) => {
         const plugin = this.plugins[pluginName];
         if (!plugin) return;
-        //Плагин типа content_type вызывался выше
         if (plugin.pluginType === "content_type") return;
-
-        //У плагина нет такого хука
-        if (typeof plugin[handlerName] === "function") {
-          if (newWindowData) {
-            plugin.newWindowData = newWindowData;
-          }
-
-          plugin[handlerName].call(plugin);
-
-          if (newWindowData) {
-            plugin.newWindowData = null;
-          }
-        }
+        this._callPluginHook(plugin, handlerName, hookCtx);
       });
+    }
+
+    _getActiveHookContext() {
+      const stack = this._hookContextStack;
+      return stack && stack.length ? stack[stack.length - 1] : null;
+    }
+
+    _callPluginHook(plugin, handlerName, hookCtx) {
+      if (!plugin || typeof plugin[handlerName] !== "function") return;
+      if (!this._hookContextStack) this._hookContextStack = [];
+      this._hookContextStack.push(hookCtx);
+      try {
+        plugin[handlerName].call(plugin, hookCtx);
+      } catch (err) {
+        // Ошибка одного плагина не должна ломать жизненный цикл окна
+        // и обработчики остальных плагинов.
+        console.warn(
+          "XPopup: plugin hook failed:",
+          plugin.pluginName,
+          handlerName,
+          err,
+        );
+      } finally {
+        this._hookContextStack.pop();
+      }
     }
 
     /// plugin system end ///
@@ -902,6 +958,13 @@
           callback();
         }
       }, delay);
+    }
+
+    cancelDelayed(actionName) {
+      if (!xpopupApi._timers || !xpopupApi._timers[actionName]) return false;
+      clearTimeout(xpopupApi._timers[actionName]);
+      delete xpopupApi._timers[actionName];
+      return true;
     }
 
     emit(eventName, data) {

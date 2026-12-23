@@ -36,20 +36,20 @@
       };
     }
 
-    _destroyAjaxRequest() {
-      const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-
+    _destroyAjaxRequest(winData) {
+      if (!winData) {
+        winData = this.getStorage().getCurrentWindow();
+      }
       if (winData && winData._req) {
         winData._req.abort();
       }
     }
 
     /**
-     * Handler of event 'window_settings_after'
+     * Handler of event 'window_settings_alter'
      */
-    onWindowSettingsAlter() {
-      const winDataOpts = this.getWindowData(true);
+    onWindowSettingsAlter(ctx) {
+      const winDataOpts = (ctx && ctx.options) || this.getWindowData();
 
       if (!winDataOpts.content && winDataOpts.triggerEl) {
         winDataOpts.content = winDataOpts.triggerEl.getAttribute("href");
@@ -59,8 +59,8 @@
     /**
      * Handler of event 'window_dispose_before'
      */
-    onWindowDisposeBefore() {
-      this._destroyAjaxRequest();
+    onWindowDisposeBefore(ctx) {
+      this._destroyAjaxRequest(ctx && ctx.winData);
     }
 
     /**
@@ -76,9 +76,9 @@
     /**
      * Handler of event 'window_ready'
      */
-    onWindowReady() {
+    onWindowReady(ctx) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
+      const winData = (ctx && ctx.winData) || st.getCurrentWindow();
 
       if (winData) {
         delete winData._req;
@@ -103,7 +103,7 @@
       }
     }
 
-    fetchAndBuildContent(successCallback, errorCallback) {
+    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent) {
       const plugin = this;
       const st = plugin.getStorage();
       const winData = st.getBoxNewWindow();
@@ -125,6 +125,7 @@
           // Запрос устарел (окно закрыли или контент обновили повторно)
           if (textStatus === "abort") return;
           if (winData._req && winData._req !== jqXHR) return;
+          if (isFetchCurrent && !isFetchCurrent()) return;
 
           const temp = {
             response: data,
@@ -152,6 +153,7 @@
           }
 
           _callFetchAndBuildCallback(winData, function () {
+            if (isFetchCurrent && !isFetchCurrent()) return;
             successCallback(winData);
           });
         },
@@ -159,6 +161,7 @@
           // Отменённый запрос не должен рисовать ошибку в окне
           if (textStatus === "abort") return;
           if (winData._req && winData._req !== jqXHR) return;
+          if (isFetchCurrent && !isFetchCurrent()) return;
 
           const errMsg = xpopupApi.t(
             "Msg__Failed_to_load_Xurl",
@@ -182,6 +185,7 @@
 
           // Устанавливаем статус ошибки и передаем сообщение
           _callFetchAndBuildCallback(winData, function () {
+            if (isFetchCurrent && !isFetchCurrent()) return;
             errorCallback(winData, errMsg);
           });
         },
@@ -250,10 +254,10 @@
     /**
      * Handler of event 'box_close_after'
      */
-    onBoxCloseAfter() {
+    onBoxCloseAfter(ctx) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const winData = (ctx && ctx.winData) || st.getCurrentWindow();
+      const el = (ctx && ctx.elements) || st.getElements();
 
       // После закрытия бокса обязательно вернём все detached элементы обратно
       if (winData) {
@@ -298,7 +302,7 @@
       }
     }
 
-    fetchAndBuildContent(successCallback, errorCallback) {
+    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent) {
       const plugin = this;
       const st = this.getStorage();
       const winData = st.getBoxNewWindow();
@@ -317,12 +321,14 @@
           //навсегда оставалось бы в состоянии загрузки.
           "XpopupInlineContent._fetchAndBuildContent_" + winData.id,
           function () {
+            if (isFetchCurrent && !isFetchCurrent()) return;
             plugin._fetchAndBuildContent(
               winData,
               st,
               elements,
               successCallback,
               errorCallback,
+              isFetchCurrent,
             );
           },
           winData.opts.minLoadingTimeout,
@@ -334,6 +340,7 @@
           elements,
           successCallback,
           errorCallback,
+          isFetchCurrent,
         );
       }
     }
@@ -344,8 +351,13 @@
       elements,
       successCallback,
       errorCallback,
+      isFetchCurrent,
     ) {
       const plugin = this;
+
+      // Загрузка могла устареть, пока ждали minLoadingTimeout: нельзя
+      // отцеплять исходный DOM-элемент для окна, которое уже не отрисуется.
+      if (isFetchCurrent && !isFetchCurrent()) return;
 
       //В этом месте мы как бы делаем запрос на получение данных и ждём результат (хотя для inline ожидение не требуется)
 
@@ -486,8 +498,8 @@
     /**
      * Handler of event 'window_settings_after'
      */
-    onWindowSettingsAlter() {
-      const winDataOpts = this.getWindowData(true);
+    onWindowSettingsAlter(ctx) {
+      const winDataOpts = (ctx && ctx.options) || this.getWindowData();
 
       if (!winDataOpts.content && winDataOpts.triggerEl) {
         winDataOpts.content = winDataOpts.triggerEl.getAttribute("href");
@@ -499,9 +511,9 @@
      * Handler of event 'window_dispose_before'
      * Отменяет загрузку изображения при закрытии окна
      */
-    onWindowDisposeBefore() {
+    onWindowDisposeBefore(ctx) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
+      const winData = (ctx && ctx.winData) || st.getCurrentWindow();
       const newWinData = st.getBoxNewWindow();
       const gallery = $.xpopup.pluginGet("gallery");
 
@@ -560,13 +572,13 @@
     /**
      * Handler of event 'window_ready'
      */
-    onWindowReady() {
+    onWindowReady(ctx) {
       if (xpopupApi.isDebug())
         console.debug("XpopupImageContent.onWindowReady called");
 
       const plugin = this;
       const st = plugin.getStorage();
-      const winData = st.getCurrentWindow();
+      const winData = (ctx && ctx.winData) || st.getCurrentWindow();
 
       if (winData.$img) {
         winData.$img.remove();
@@ -578,7 +590,7 @@
       // очищаются в disposeContent()/onWindowDisposeBefore() при закрытии окна.
     }
 
-    fetchAndBuildContent(successCallback, errorCallback) {
+    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent) {
       const st = this.getStorage();
       const winData = st.getBoxNewWindow();
 
@@ -606,6 +618,9 @@
       ///event handlers
       // image load complete handler
       const onLoadHandler = function (winData) {
+        // Пока грузилось изображение, окно могли закрыть или обновить.
+        if (isFetchCurrent && !isFetchCurrent()) return;
+
         if (xpopupApi.isDebug())
           console.debug("XpopupImageContent.onLoadHandler called");
 
@@ -735,32 +750,41 @@
       this._emptyPage = "//about:blank";
     }
 
-    _fixIframeBugs(isShowing) {
+    _fixIframeBugs(ctx) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
+      const winData = (ctx && ctx.winData) || st.getCurrentWindow();
+      const elements = (ctx && ctx.elements) || st.getElements();
 
-      const template = $(winData.opts.markup);
-      const el = template.find("iframe");
-      if (el.length) {
-        // reset src after the popup is closed to avoid "video keeps playing after popup is closed" bug
-        if (!isShowing) {
-          el[0].src = this._emptyPage;
-        }
+      if (
+        !winData ||
+        !winData.opts ||
+        winData.opts.type !== "iframe" ||
+        !elements ||
+        !elements.$content
+      ) {
+        return;
+      }
+
+      // Останавливаем реальный iframe окна (а не клон разметки), чтобы
+      // видео/аудио не продолжало играть после смены контента/закрытия.
+      const $iframe = elements.$content.find("iframe").addBack("iframe");
+      if ($iframe.length) {
+        $iframe[0].src = this._emptyPage;
       }
     }
 
     /**
      * Handler of event 'window_change_before'
      */
-    onWindowChangeBefore() {
-      this._fixIframeBugs(true); // iframe is showing
+    onWindowChangeBefore(ctx) {
+      this._fixIframeBugs(ctx);
     }
 
     /**
      * Handler of event 'window_box_close_after'
      */
-    onBoxCloseAfter() {
-      this._fixIframeBugs(); // iframe if removed
+    onBoxCloseAfter(ctx) {
+      this._fixIframeBugs(ctx);
     }
 
     disposeContent(activeWinData, elements) {
@@ -827,11 +851,11 @@
     /**
      * Handler of event 'window_window_ready'
      */
-    onWindowReady() {
+    onWindowReady(ctx) {
       const plugin = this;
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const winData = (ctx && ctx.winData) || st.getCurrentWindow();
+      const el = (ctx && ctx.elements) || st.getElements();
 
       //fotorama integration
       el.$box

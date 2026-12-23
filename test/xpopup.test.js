@@ -14,6 +14,8 @@ const CORE_SCRIPTS = [
 ];
 const FULL_SCRIPTS = [
   ...CORE_SCRIPTS,
+  "xpopup_window_image.js",
+  "xpopup_window_ui.js",
   "xpopup_window_ctrl.js",
   "xpopup_gallery.js",
   "xpopup_types.js",
@@ -2466,4 +2468,567 @@ test("update({ darkMode: false }) restores light skin after darkMode: true", () 
   assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
 
   $.xpopup.close();
+});
+
+test("closing one box keeps handlers of other boxes and foreign .xpopup listeners", () => {
+  const { window, $ } = createEnv();
+  let foreignResizeCalls = 0;
+  $(window).on("resize.xpopup", () => {
+    foreignResizeCalls++;
+  });
+
+  $.xpopup.open({
+    boxId: 1,
+    type: "inline",
+    html: "<div>Box one</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  $.xpopup.open({
+    boxId: 2,
+    type: "inline",
+    html: "<div>Box two</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  assert.equal($.xpopup.isOpen(), true);
+  assert.equal(window.document.querySelectorAll(".b-xpopup__box").length, 2);
+
+  // Закрываем только активный второй бокс.
+  $.xpopup.close("box");
+  assert.equal(window.document.querySelectorAll(".b-xpopup__box").length, 1);
+
+  // Esc у оставшегося бокса должен продолжать работать.
+  $(window.document).trigger($.Event("keyup", { keyCode: 27 }));
+  assert.equal($.xpopup.isOpen(), false);
+
+  // Пользовательская подписка с namespace .xpopup не должна сниматься.
+  $(window).trigger("resize");
+  assert.equal(foreignResizeCalls, 1);
+});
+
+test("closing during inline minLoadingTimeout does not detach source or render", async () => {
+  const { window, $ } = createEnv({
+    body: `<div id="delayed-inline" style="display:none">Delayed</div>`,
+  });
+
+  $.xpopup.open({
+    type: "inline",
+    content: "#delayed-inline",
+    minLoadingTimeout: 30,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  $.xpopup.close();
+
+  await wait(70);
+
+  assert.ok(
+    window.document.querySelector("body > #delayed-inline"),
+    "source node should stay in place after canceled delayed fetch",
+  );
+  assert.equal($.xpopup.isOpen(), false);
+});
+
+test("stale delayed ajax success does not render a newer loading window", async () => {
+  const { window, $ } = createEnv();
+  const calls = [];
+  $.ajax = (opts) => {
+    const req = {
+      opts,
+      abort() {},
+    };
+    calls.push(req);
+    return req;
+  };
+
+  $.xpopup.open({
+    type: "ajax",
+    content: "https://example.com/first",
+    minLoadingTimeout: 30,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  calls[0].opts.success("<div class='ajax-first'>First</div>", "success", calls[0]);
+  $.xpopup.close();
+
+  $.xpopup.open({
+    type: "ajax",
+    content: "https://example.com/second",
+    minLoadingTimeout: 150,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  const secondWin = $.xpopup.getStorage().getBoxNewWindow();
+
+  await wait(70);
+
+  assert.equal(
+    $.xpopup.getStorage().getBox().windowStatus,
+    "loading",
+    "newer window should still be loading while its own delay runs",
+  );
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content .ajax-first"),
+    null,
+  );
+  assert.equal(secondWin.opts.html, undefined);
+
+  // Ответ второго запроса после собственной задержки отрисовывается.
+  calls[1].opts.success("<div class='ajax-second'>Second</div>", "success", calls[1]);
+  await wait(180);
+  assert.equal(
+    window.document.querySelector(".b-xpopup__content .ajax-second")
+      .textContent,
+    "Second",
+  );
+
+  $.xpopup.close();
+});
+
+test("iframe plugin clears the live iframe src instead of a detached clone", () => {
+  const { window, $ } = createEnv();
+  const plugin = $.xpopup.pluginGet("content_type.iframe");
+
+  $.xpopup.open({
+    type: "iframe",
+    content: "https://example.com/video",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  const iframe = window.document.querySelector(".b-xpopup__content iframe");
+  assert.ok(iframe);
+  assert.equal(iframe.getAttribute("src"), "https://example.com/video");
+
+  plugin.onWindowChangeBefore();
+  assert.equal(iframe.getAttribute("src"), "//about:blank");
+
+  $.xpopup.close();
+});
+
+test("image zoom caches geometry, coalesces drag frames and flushes on pointerup", () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(1) });
+  const { winData } = openGallery($, window);
+  loadPreloaded(winData);
+
+  const el = $.xpopup.getStorage().getElements();
+  const img = window.document.querySelector(".b-xpopup-image__img");
+  const layer = img.closest(".b-xpopup-image__anim-layer") || img.parentElement;
+
+  let rectCalls = 0;
+  layer.getBoundingClientRect = () => {
+    rectCalls++;
+    return {
+      left: 200,
+      top: 150,
+      width: 200,
+      height: 100,
+      right: 400,
+      bottom: 250,
+    };
+  };
+  Object.defineProperty(img, "offsetWidth", {
+    value: 300,
+    configurable: true,
+  });
+  Object.defineProperty(img, "offsetHeight", {
+    value: 200,
+    configurable: true,
+  });
+
+  // Зум колесом с якорем в центре: scale = 2, x = y = 0.
+  const wheel = wheelEvent(window, 0, -1000);
+  Object.defineProperty(wheel, "clientX", { value: 300 });
+  Object.defineProperty(wheel, "clientY", { value: 200 });
+  img.dispatchEvent(wheel);
+
+  assert.equal(el._zoom.scale, 2);
+  assert.equal(rectCalls, 1, "geometry is read once for the zoom");
+  assert.equal(
+    img.style.transform,
+    "translate3d(0.00px,0.00px,0) scale(2.0000)",
+  );
+
+  const firstGeom = img._xpopupZoomGeometry;
+  assert.ok(firstGeom, "geometry should be cached");
+
+  // Перетаскивание: transform применяется не чаще раза за кадр.
+  img.dispatchEvent(
+    pointerEvent(window, "pointerdown", {
+      x: 400,
+      y: 300,
+      pointerType: "mouse",
+    }),
+  );
+  img.dispatchEvent(
+    pointerEvent(window, "pointermove", {
+      x: 300,
+      y: 250,
+      pointerType: "mouse",
+    }),
+  );
+  img.dispatchEvent(
+    pointerEvent(window, "pointermove", {
+      x: 250,
+      y: 220,
+      pointerType: "mouse",
+    }),
+  );
+
+  assert.equal(
+    img.style.transform,
+    "translate3d(0.00px,0.00px,0) scale(2.0000)",
+    "drag frames wait for rAF",
+  );
+  assert.equal(rectCalls, 1, "pointermove reuses cached geometry");
+
+  // pointerup синхронно фиксирует финальный кадр и отменяет rAF.
+  img.dispatchEvent(
+    pointerEvent(window, "pointerup", {
+      x: 250,
+      y: 220,
+      pointerType: "mouse",
+    }),
+  );
+  assert.equal(
+    img.style.transform,
+    "translate3d(-150.00px,-80.00px,0) scale(2.0000)",
+  );
+
+  // Ресайз/refresh сбрасывает кэш геометрии и пересчитывает один раз.
+  $.xpopup.getWindowCtrl()._refreshImageZoom();
+  assert.equal(rectCalls, 2);
+  assert.notEqual(img._xpopupZoomGeometry, firstGeom);
+});
+
+test("sticky header scroll updates are coalesced into one animation frame", async () => {
+  const { window, $ } = createEnv();
+  const originalCss = $.fn.css;
+  let paddingReads = 0;
+  $.fn.css = function (...args) {
+    if (args.length === 1 && args[0] === "padding-top") {
+      paddingReads++;
+    }
+    return originalCss.apply(this, args);
+  };
+
+  try {
+    $.xpopup.open({
+      type: "inline",
+      html: '<div style="height: 2000px">Tall</div>',
+      headerCaption: "Sticky",
+      headerSticked: true,
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    });
+
+    const el = $.xpopup.getStorage().getElements();
+    let scrollTop = 50;
+    Object.defineProperty(el.$box[0], "scrollTop", {
+      configurable: true,
+      get() {
+        return scrollTop;
+      },
+      set(value) {
+        scrollTop = value;
+      },
+    });
+
+    paddingReads = 0;
+    el.$box.trigger("scroll");
+    el.$box.trigger("scroll");
+    el.$box.trigger("scroll");
+
+    assert.equal(paddingReads, 0, "scroll handler defers reads to rAF");
+    assert.equal(el.$box.hasClass("b-xpopup_has-sticked"), false);
+
+    await new Promise((resolve) =>
+      window.requestAnimationFrame(() => resolve()),
+    );
+
+    assert.equal(paddingReads, 1, "three scroll events share one read");
+    assert.equal(el.$box.hasClass("b-xpopup_has-sticked"), true);
+    assert.equal(el.$headerContainer.hasClass("_sticked"), true);
+
+    scrollTop = 0;
+    el.$box.trigger("scroll");
+    await new Promise((resolve) =>
+      window.requestAnimationFrame(() => resolve()),
+    );
+    assert.equal(el.$box.hasClass("b-xpopup_has-sticked"), false);
+    assert.equal(paddingReads, 2);
+  } finally {
+    $.fn.css = originalCss;
+    if ($.xpopup.isOpen()) {
+      $.xpopup.close();
+    }
+  }
+});
+
+test("window resize updates box sizes at most once per frame", async () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-coalesce" style="display:none">Old</div>`,
+  });
+  const originalCss = $.fn.css;
+  $.fn.css = function (...args) {
+    if (
+      args.length === 1 &&
+      (args[0] === "padding-top" || args[0] === "padding-bottom") &&
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__box")
+    ) {
+      return "0px";
+    }
+    return originalCss.apply(this, args);
+  };
+
+  try {
+    $.xpopup.open({
+      type: "inline",
+      content: "#pop-coalesce",
+      headerCaption: "Old",
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    });
+
+    const winCtrl = $.xpopup.getWindowCtrl();
+    const originalUpdate = winCtrl._updateBoxSize;
+    let updates = 0;
+    winCtrl._updateBoxSize = function () {
+      updates++;
+      return originalUpdate.apply(this, arguments);
+    };
+
+    try {
+      window.dispatchEvent(new window.Event("resize"));
+      window.dispatchEvent(new window.Event("resize"));
+      assert.equal(updates, 0, "resize work is deferred to rAF");
+
+      await new Promise((resolve) =>
+        window.requestAnimationFrame(() => resolve()),
+      );
+      assert.equal(updates, 1, "several resize events cause one update");
+    } finally {
+      winCtrl._updateBoxSize = originalUpdate;
+    }
+  } finally {
+    $.fn.css = originalCss;
+    if ($.xpopup.isOpen()) {
+      $.xpopup.close();
+    }
+  }
+});
+
+test("large gallery bounds preload cache and ignores stale evicted loads", () => {
+  const { window, $ } = createEnv({ body: galleryMarkup(20) });
+  const { winData } = openGallery($, window, { preloader: true });
+  const meta = winData._gallery;
+  const gallery = $.xpopup.pluginGet("gallery");
+
+  assert.equal(
+    meta.preloadTimer,
+    null,
+    "большая галерея не ставит догрузку всех кадров по таймеру",
+  );
+  assert.ok(
+    Object.keys(meta.cache).length <= 10,
+    "кэш галереи ограничен бюджетом",
+  );
+
+  const far = gallery._requestItem(winData, 19);
+  const staleOnload = far.img.onload;
+  const staleOnerror = far.img.onerror;
+  assert.ok(staleOnload && staleOnerror);
+
+  // Добавляем дальние кадры, пока самый дальний (19) не будет вытеснен.
+  for (let i = 18; i >= 14; i--) {
+    gallery._requestItem(winData, i);
+  }
+
+  const farSrc = meta.items[19].src;
+  assert.equal(meta.cache[farSrc], undefined, "дальний кадр вытеснен из кэша");
+  assert.ok(Object.keys(meta.cache).length <= 10);
+
+  assert.doesNotThrow(() => staleOnload());
+  assert.equal(meta.cache[farSrc], undefined);
+  assert.doesNotThrow(() => staleOnerror());
+  assert.equal(meta.cache[farSrc], undefined);
+  assert.ok(
+    meta.cache[meta.items[meta.index].src],
+    "текущий кадр защищён от вытеснения",
+  );
+
+  $.xpopup.close();
+});
+
+test("manual pluginInvokeAll picks content type from data and passes explicit context", () => {
+  const { $ } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = $.xpopup;
+  const calls = [];
+
+  api.registerPlugin("content_type.demo", {
+    onWindowSettingsAlter(ctx) {
+      calls.push("content:" + ctx.options.value);
+      ctx.options.changedByContent = true;
+    },
+  });
+  api.registerPlugin("custom.hook_observer", {
+    onWindowSettingsAlter(ctx) {
+      calls.push("custom");
+      assert.equal(ctx.hook, "window_settings_alter");
+      assert.equal(ctx.options, ctx.data);
+      ctx.options.changedByCustom = true;
+    },
+  });
+
+  const opts = { type: "demo", value: 1 };
+  api.pluginInvokeAll("window_settings_alter", opts);
+  assert.deepEqual(calls, ["content:1", "custom"]);
+  assert.equal(opts.changedByContent, true);
+  assert.equal(opts.changedByCustom, true);
+});
+
+test("plugin hooks isolate exceptions and nested calls restore outer context", () => {
+  const { $ } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = $.xpopup;
+  const events = [];
+  let outerCtx = null;
+  let nestedCtx = null;
+
+  api.registerPlugin("content_type.inline", {
+    onWindowSettingsAlter(ctx) {
+      events.push("inline-content");
+      if (ctx.options && ctx.options.nested) {
+        ctx.options.content = "#nested";
+      }
+    },
+  });
+  api.registerPlugin("custom.hook_inner", {
+    onWindowSettingsAlter(ctx) {
+      if (!ctx.data || !ctx.data.nested) return;
+      nestedCtx = ctx;
+      assert.equal(this.getWindowData(true), nestedCtx.options);
+      assert.equal(nestedCtx.options.nested, true);
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(nestedCtx.options, "afterHook"),
+        false,
+      );
+      nestedCtx.options.nestedApplied = true;
+      events.push("inner-nested");
+    },
+  });
+  api.registerPlugin("custom.hook_outer", {
+    onWindowSettingsAlter(ctx) {
+      if (ctx.data && ctx.data.nested) return;
+      outerCtx = ctx;
+      events.push("outer");
+      api.pluginInvokeAll("window_settings_alter", {
+        type: "inline",
+        content: "#outer",
+        nested: true,
+      });
+      assert.equal(
+        this.getWindowData(true),
+        outerCtx.options,
+        "вложенный вызов не подменяет контекст внешнего хука",
+      );
+      events.push("outer-restored");
+    },
+  });
+  api.registerPlugin("custom.hook_throws", {
+    onWindowSettingsAlter(ctx) {
+      if (!ctx.data || !ctx.data.nested) {
+        throw new Error("boom");
+      }
+    },
+  });
+  api.registerPlugin("custom.hook_after", {
+    onWindowSettingsAlter(ctx) {
+      const nested = !!(ctx.data && ctx.data.nested);
+      events.push(nested ? "after-nested" : "after-outer");
+      if (!nested && ctx.options) ctx.options.afterHook = true;
+    },
+  });
+
+  const originalWarn = console.warn;
+  let warned = 0;
+  console.warn = () => {
+    warned++;
+  };
+  try {
+    api.pluginInvokeAll("window_settings_alter", {
+      type: "inline",
+      content: "#outer",
+    });
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.equal(warned, 1, "ошибка одного плагина перехвачена и залогирована");
+  assert.ok(outerCtx);
+  assert.ok(nestedCtx);
+  assert.equal(outerCtx.hook, "window_settings_alter");
+  assert.equal(outerCtx.data, outerCtx.options);
+  assert.equal(outerCtx.options.content, "#outer");
+  assert.ok(outerCtx.elements && typeof outerCtx.elements === "object");
+  assert.equal(outerCtx.options.afterHook, true);
+  assert.equal(outerCtx.options.nestedApplied, undefined);
+  assert.equal(nestedCtx.options.content, "#nested");
+  assert.equal(nestedCtx.options.nestedApplied, true);
+  assert.equal(nestedCtx.options.afterHook, undefined);
+  assert.notEqual(nestedCtx.options, outerCtx.options);
+  assert.deepEqual(events, [
+    "inline-content",
+    "outer",
+    "inline-content",
+    "inner-nested",
+    "after-nested",
+    "outer-restored",
+    "after-outer",
+  ]);
+});
+
+test("open() passes mutable options to onWindowSettingsAlter handlers", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="hook-option-content" style="display:none">Content</div>`,
+  });
+  const api = $.xpopup;
+  let seen = 0;
+
+  api.registerPlugin("custom.hook_option_writer", {
+    onWindowSettingsAlter(ctx) {
+      seen++;
+      assert.equal(ctx.hook, "window_settings_alter");
+      assert.equal(ctx.data, ctx.options);
+      ctx.options.headerSubcaption = "Written by plugin";
+    },
+  });
+
+  api.open({
+    type: "inline",
+    content: "#hook-option-content",
+    headerCaption: "Hook window",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  const winData = api.getStorage().getCurrentWindow();
+  assert.ok(seen > 0);
+  assert.equal(winData.opts.headerSubcaption, "Written by plugin");
+  assert.match(
+    window.document.querySelector(".b-xpopup__header-caption").textContent,
+    /Hook window/,
+  );
+  assert.ok(
+    window.document.querySelector(".b-xpopup__header-subcaption"),
+    "подзаголовок из хука попал в DOM",
+  );
+  api.close();
 });
