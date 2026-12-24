@@ -1824,6 +1824,262 @@ test("headerActions toggler and action links work from keyboard", () => {
   window.XPopup.close();
 });
 
+test("headerActions positioning flips, shifts and limits height", () => {
+  const { window, $ } = createEnv();
+  const state = {
+    toggler: { left: 700, top: 20, right: 736, bottom: 76 },
+    actions: { left: 700, top: 20, right: 736, bottom: 76 },
+    menu: { width: 200, height: 120 },
+  };
+  const originalRect = window.Element.prototype.getBoundingClientRect;
+  const rectOf = (r) => ({
+    left: r.left,
+    top: r.top,
+    right: r.right,
+    bottom: r.bottom,
+    width: r.right - r.left,
+    height: r.bottom - r.top,
+  });
+  window.Element.prototype.getBoundingClientRect = function () {
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__header-actions-items")
+    ) {
+      return {
+        left: 0,
+        top: 0,
+        right: state.menu.width,
+        bottom: state.menu.height,
+        width: state.menu.width,
+        height: state.menu.height,
+      };
+    }
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__header-actions-toggler")
+    ) {
+      return rectOf(state.toggler);
+    }
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__header-actions")
+    ) {
+      return rectOf(state.actions);
+    }
+    return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+  };
+
+  try {
+    window.XPopup.open({
+      type: "inline",
+      content: "<div>Body</div>",
+      headerCaption: "Позиционирование",
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+      headerActions: [
+        { id: "one", title: "Пункт", url: "#one" },
+        { id: "two", title: "Ещё пункт", url: "#two" },
+      ],
+    });
+
+    const doc = window.document;
+    const box = doc.querySelector(".b-xpopup__box");
+    const toggler = box.querySelector(".b-xpopup__header-actions-toggler");
+    const menu = box.querySelector(".b-xpopup__header-actions-items");
+    const list = box.querySelector(".b-xpopup__header-actions-list");
+    const ctrl = window.XPopup.getWindowCtrl();
+    $(toggler).trigger("click");
+
+    // Помещается снизу: исходная позиция относительно переключателя.
+    assert.equal(menu.classList.contains("_above"), false);
+    assert.equal(menu.style.top, "45px");
+    assert.equal(menu.style.left, "-166px");
+    assert.equal(menu.style.bottom, "auto");
+    assert.equal(menu.style.right, "auto");
+    assert.equal(
+      menu.style.getPropertyValue("--xpopup-header-actions-arrow-x"),
+      "184px",
+    );
+    assert.equal(list.style.maxHeight, "");
+
+    // У правого края меню сдвигается влево, стрелка упирается в его край.
+    state.toggler = { left: 984, top: 20, right: 1020, bottom: 76 };
+    state.actions = { ...state.toggler };
+    state.menu = { width: 300, height: 120 };
+    ctrl._positionHeaderActions();
+    assert.equal(menu.style.left, "-268px");
+    assert.equal(
+      menu.style.getPropertyValue("--xpopup-header-actions-arrow-x"),
+      "284px",
+    );
+
+    // У левого края сдвиг вправо и ограничение стрелки.
+    state.toggler = { left: 2, top: 20, right: 38, bottom: 76 };
+    state.actions = { ...state.toggler };
+    ctrl._positionHeaderActions();
+    assert.equal(menu.style.left, "6px");
+    assert.equal(
+      menu.style.getPropertyValue("--xpopup-header-actions-arrow-x"),
+      "16px",
+    );
+
+    // Снизу не помещается, сверху помещается — переворот вверх.
+    state.toggler = { left: 700, top: 700, right: 736, bottom: 756 };
+    state.actions = { ...state.toggler };
+    state.menu = { width: 200, height: 200 };
+    ctrl._positionHeaderActions();
+    assert.equal(menu.classList.contains("_above"), true);
+    assert.equal(menu.style.top, "-189px");
+    assert.equal(list.style.maxHeight, "");
+
+    // Не помещается нигде: выбирается сторона с большим запасом и scroll.
+    state.toggler = { left: 700, top: 468, right: 736, bottom: 524 };
+    state.actions = { ...state.toggler };
+    state.menu = { width: 200, height: 700 };
+    ctrl._positionHeaderActions();
+    assert.equal(menu.classList.contains("_above"), true);
+    assert.equal(list.style.maxHeight, "471px");
+    assert.equal(list.style.overflowY, "auto");
+    assert.equal(menu.style.top, "-460px");
+
+    // Снизу места больше — остаётся снизу, тоже с ограничением высоты.
+    state.toggler = { left: 700, top: 244, right: 736, bottom: 300 };
+    state.actions = { ...state.toggler };
+    ctrl._positionHeaderActions();
+    assert.equal(menu.classList.contains("_above"), false);
+    assert.equal(list.style.maxHeight, "471px");
+    assert.equal(menu.style.top, "45px");
+    window.XPopup.close();
+  } finally {
+    window.Element.prototype.getBoundingClientRect = originalRect;
+    if (window.XPopup.isOpen()) window.XPopup.close();
+  }
+});
+
+test("headerActions positioning does nothing with zero geometry", () => {
+  const { window, $ } = createEnv();
+  window.XPopup.open({
+    type: "inline",
+    content: "<div>Body</div>",
+    headerCaption: "Нулевая геометрия",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [{ id: "one", title: "Пункт", url: "#one" }],
+  });
+
+  const box = window.document.querySelector(".b-xpopup__box");
+  const toggler = box.querySelector(".b-xpopup__header-actions-toggler");
+  $(toggler).trigger("click");
+
+  const menu = box.querySelector(".b-xpopup__header-actions-items");
+  assert.equal(toggler.getAttribute("aria-expanded"), "true");
+  assert.equal(menu.classList.contains("_above"), false);
+  assert.equal(menu.style.top, "");
+  assert.equal(menu.style.left, "");
+  assert.equal(menu.style.maxWidth, "");
+  assert.equal(
+    box.querySelector(".b-xpopup__header-actions-list").style.maxHeight,
+    "",
+  );
+  assert.doesNotThrow(() =>
+    window.XPopup.getWindowCtrl()._positionHeaderActions(),
+  );
+  window.XPopup.close();
+});
+
+test("headerActions keeps positioning after update and box scroll", async () => {
+  const { window, $ } = createEnv();
+  const state = {
+    toggler: { left: 700, top: 20, right: 736, bottom: 76 },
+    actions: { left: 700, top: 20, right: 736, bottom: 76 },
+    menu: { width: 200, height: 160 },
+  };
+  const originalRect = window.Element.prototype.getBoundingClientRect;
+  const rectOf = (r) => ({
+    left: r.left,
+    top: r.top,
+    right: r.right,
+    bottom: r.bottom,
+    width: r.right - r.left,
+    height: r.bottom - r.top,
+  });
+  window.Element.prototype.getBoundingClientRect = function () {
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__header-actions-items")
+    ) {
+      return {
+        left: 0,
+        top: 0,
+        right: state.menu.width,
+        bottom: state.menu.height,
+        width: state.menu.width,
+        height: state.menu.height,
+      };
+    }
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__header-actions-toggler")
+    ) {
+      return rectOf(state.toggler);
+    }
+    if (
+      this.classList &&
+      this.classList.contains("b-xpopup__header-actions")
+    ) {
+      return rectOf(state.actions);
+    }
+    return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+  };
+
+  try {
+    window.XPopup.open({
+      type: "inline",
+      content: "<div>Body</div>",
+      headerCaption: "Обновление",
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+      headerActions: [{ id: "one", title: "Пункт", url: "#one" }],
+    });
+
+    const doc = window.document;
+    let box = doc.querySelector(".b-xpopup__box");
+    $(box.querySelector(".b-xpopup__header-actions-toggler")).trigger("click");
+    let menu = box.querySelector(".b-xpopup__header-actions-items");
+    assert.equal(menu.classList.contains("_above"), false);
+
+    // Прокрутка: переключатель условно оказался у нижнего края.
+    state.toggler = { left: 700, top: 700, right: 736, bottom: 756 };
+    state.actions = { ...state.toggler };
+    $(box).trigger("scroll");
+    await wait(40);
+    assert.equal(menu.classList.contains("_above"), true);
+
+    // Обновление шапки сохраняет открытое меню и пересчитывает позицию.
+    state.toggler = { left: 700, top: 20, right: 736, bottom: 76 };
+    state.actions = { ...state.toggler };
+    window.XPopup.update({ headerCaption: "Обновлено" });
+    box = doc.querySelector(".b-xpopup__box");
+    menu = box.querySelector(".b-xpopup__header-actions-items");
+    assert.equal(
+      box.querySelector(".b-xpopup__header-actions-toggler").getAttribute(
+        "aria-expanded",
+      ),
+      "true",
+    );
+    assert.equal(menu.classList.contains("_above"), false);
+    assert.equal(menu.style.top, "45px");
+    assert.equal(menu.style.left, "-166px");
+    window.XPopup.close();
+  } finally {
+    window.Element.prototype.getBoundingClientRect = originalRect;
+    if (window.XPopup.isOpen()) window.XPopup.close();
+  }
+});
+
 test("Space activates role=button links while Enter stays native", () => {
   const { window, $ } = createEnv();
   window.XPopup.open({

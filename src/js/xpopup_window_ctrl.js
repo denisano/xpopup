@@ -583,6 +583,10 @@
           const boxData = st.getBox();
           const winData = st.getCurrentWindow();
 
+          // Открытое меню действий пересчитываем и при прокрутке, в том
+          // числе без sticky-шапки (иначе оно может выйти за viewport).
+          win._positionHeaderActions();
+
           // Sticky header работает только когда окно готово и опция включена
           if (
             !winData ||
@@ -1978,6 +1982,9 @@
         if (actionsWasOpen) {
           $newToggler.attr("aria-expanded", "true");
           $newActions.find(".b-xpopup__header-actions-items").show();
+          // Пересчитываем позицию заново: шапка и размеры окна могли
+          // измениться после update(), а меню осталось открытым.
+          win._positionHeaderActions();
         }
         if (actionsFocus) {
           if (actionsFocus.type === "toggler") {

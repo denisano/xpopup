@@ -123,8 +123,11 @@
               );
 
             const $items = $(
-              "<ul class='b-xpopup__header-actions-items'></ul>",
+              "<div class='b-xpopup__header-actions-items'></div>",
             ).attr("id", "xpopup-header-actions-items-" + winData.id);
+            const $list = $(
+              "<ul class='b-xpopup__header-actions-list'></ul>",
+            ).appendTo($items);
 
             if (Array.isArray(winData.opts.headerActions)) {
               winData.opts.headerActions.forEach(function (action, index) {
@@ -132,13 +135,13 @@
 
                 const actionType = action.type || "link";
                 if (actionType === "separator") {
-                  $items.append(
+                  $list.append(
                     "<li class='b-xpopup__header-actions-divider' role='separator'></li>",
                   );
                   return;
                 }
                 if (actionType === "header") {
-                  $items.append(
+                  $list.append(
                     $(
                       "<li class='b-xpopup__header-actions-header'></li>",
                     ).text(action.title === undefined ? "" : action.title),
@@ -239,17 +242,20 @@
                 });
 
                 $li.append($link);
-                $items.append($li);
+                $list.append($li);
               });
             }
 
             $toggler.on("click", function (e) {
               e.stopPropagation();
               const $tog = $(this);
-              const $list = $tog.next(".b-xpopup__header-actions-items");
+              const $menu = $tog.next(".b-xpopup__header-actions-items");
               const willOpen = $tog.attr("aria-expanded") !== "true";
-              $list.toggle(willOpen);
+              $menu.toggle(willOpen);
               $tog.attr("aria-expanded", willOpen ? "true" : "false");
+              if (willOpen) {
+                win._positionHeaderActions();
+              }
             });
 
             $headerActions.append($toggler).append($items);
@@ -357,6 +363,128 @@
       }
 
       return hasHeader;
+    },
+
+    /**
+     * Позиционирует открытое меню действий в шапке относительно переключателя:
+     * переворачивает вверх при нехватке места снизу, сдвигает по горизонтали
+     * в пределах viewport и ограничивает высоту с внутренней прокруткой.
+     * При нулевой геометрии (jsdom, скрытый layout) ничего не меняет.
+     */
+    _positionHeaderActions() {
+      const st = this.getStorage();
+      const el = st.getElements();
+      if (!el || !el.$box || !el.$box.length) return;
+
+      const $actions = el.$box.find(".b-xpopup__header-actions");
+      const $tog = $actions.find(".b-xpopup__header-actions-toggler");
+      if (!$tog.length || $tog.attr("aria-expanded") !== "true") return;
+
+      const $menu = $tog.next(".b-xpopup__header-actions-items");
+      const $list = $menu.find(".b-xpopup__header-actions-list");
+      if (!$menu.length || !$list.length) return;
+
+      const togEl = $tog[0];
+      const menuEl = $menu[0];
+      const listEl = $list[0];
+      const togRect = togEl.getBoundingClientRect();
+      if (!togRect || togRect.width <= 0 || togRect.height <= 0) return;
+
+      const docEl = document.documentElement;
+      const vw = window.innerWidth || (docEl && docEl.clientWidth) || 0;
+      const vh = window.innerHeight || (docEl && docEl.clientHeight) || 0;
+      if (vw <= 0 || vh <= 0) return;
+
+      // Переключатель ушёл за пределы viewport при прокрутке — меню
+      // продолжает двигаться вместе с шапкой, не прибиваем его к краю.
+      if (togRect.bottom <= 0 || togRect.top >= vh) return;
+
+      const MARGIN = 8;
+      const MAX_MENU_WIDTH = 360;
+      const ARROW_MIN = 16;
+      // 12px высота стрелки + 5px от её острия до центра переключателя.
+      const VERTICAL_OFFSET = 17;
+
+      // Сбрасываем прошлые inline-стили, чтобы измерить меню заново.
+      menuEl.style.top = "";
+      menuEl.style.bottom = "";
+      menuEl.style.left = "";
+      menuEl.style.right = "";
+      menuEl.style.maxWidth = "";
+      menuEl.style.removeProperty("--xpopup-header-actions-arrow-x");
+      menuEl.classList.remove("_above");
+      listEl.style.maxHeight = "";
+      listEl.style.overflowY = "";
+
+      menuEl.style.maxWidth =
+        Math.max(0, Math.min(MAX_MENU_WIDTH, vw - MARGIN * 2)) + "px";
+
+      const menuRect = menuEl.getBoundingClientRect();
+      if (!menuRect || menuRect.width <= 0 || menuRect.height <= 0) return;
+
+      const actionsEl = $actions[0];
+      const containerRect = actionsEl
+        ? actionsEl.getBoundingClientRect()
+        : { left: 0, top: 0 };
+      const containerLeft =
+        containerRect && isFinite(containerRect.left) ? containerRect.left : 0;
+      const containerTop =
+        containerRect && isFinite(containerRect.top) ? containerRect.top : 0;
+
+      const togCenterX = (togRect.left + togRect.right) / 2;
+      const togMidY = (togRect.top + togRect.bottom) / 2;
+      const spaceBelow = Math.max(
+        0,
+        vh - MARGIN - (togMidY + VERTICAL_OFFSET),
+      );
+      const spaceAbove = Math.max(0, togMidY - VERTICAL_OFFSET - MARGIN);
+
+      let placeAbove;
+      if (menuRect.height <= spaceBelow + 0.5) {
+        placeAbove = false;
+      } else if (menuRect.height <= spaceAbove + 0.5) {
+        placeAbove = true;
+      } else {
+        // Не помещается нигде — выбираем сторону с большим запасом.
+        placeAbove = spaceAbove > spaceBelow;
+      }
+
+      const available = Math.max(
+        0,
+        Math.floor(placeAbove ? spaceAbove : spaceBelow),
+      );
+      let finalHeight = menuRect.height;
+      if (finalHeight > available + 0.5) {
+        finalHeight = available;
+        listEl.style.maxHeight = available + "px";
+        listEl.style.overflowY = "auto";
+      }
+
+      const topViewport = placeAbove
+        ? togMidY - VERTICAL_OFFSET - finalHeight
+        : togMidY + VERTICAL_OFFSET;
+      menuEl.style.top = Math.round((topViewport - containerTop) * 100) / 100 + "px";
+      menuEl.style.bottom = "auto";
+
+      const preferredLeft = togRect.right - menuRect.width - 2;
+      const maxLeft = Math.max(MARGIN, vw - MARGIN - menuRect.width);
+      const leftViewport = Math.min(Math.max(preferredLeft, MARGIN), maxLeft);
+      menuEl.style.left =
+        Math.round((leftViewport - containerLeft) * 100) / 100 + "px";
+      menuEl.style.right = "auto";
+
+      // Стрелка остаётся напротив переключателя, но не выходит за края меню.
+      const arrowX = Math.min(
+        Math.max(togCenterX - leftViewport, ARROW_MIN),
+        Math.max(ARROW_MIN, menuRect.width - ARROW_MIN),
+      );
+      menuEl.style.setProperty(
+        "--xpopup-header-actions-arrow-x",
+        Math.round(arrowX * 100) / 100 + "px",
+      );
+      if (placeAbove) {
+        menuEl.classList.add("_above");
+      }
     },
 
     _headerActionKey(action, index) {

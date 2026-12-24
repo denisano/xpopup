@@ -746,13 +746,15 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   display: none;
 }
 
-/* Выпадающий список действий */
+/* Выпадающий список действий.
+   Внешний блок держит фон, тень и стрелку, а внутренний список
+   прокручивается при ограничении высоты (overflow на внешнем обрезал бы
+   псевдоэлемент-стрелку). Позицию top/left и максимум высоты задаёт JS. */
 .b-xpopup__header-actions-items {
   border: 0;
   background: #fff;
   display: none;
-  /* margin: 42px 0 0 0; */
-  padding: 8px 0;
+  padding: 0;
   list-style: none;
   border-radius: 3px;
   position: absolute;
@@ -760,6 +762,23 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   right: 2px;
   box-shadow: 0 0 2px #bcbcbc;
   font-size: 14px;
+  white-space: normal;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  box-sizing: border-box;
+  --xpopup-header-actions-arrow-x: calc(100% - 16px);
+}
+
+.b-xpopup__header-actions-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px 0;
+  max-height: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  border-radius: 3px;
+  box-sizing: border-box;
 }
 
 /* Стрелка выпадающего меню */
@@ -772,17 +791,34 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   height: 0;
   width: 0;
   bottom: 100%;
-  right: 10.5px;
+  top: auto;
+  left: calc(var(--xpopup-header-actions-arrow-x) - 6px);
+  right: auto;
+  margin: 0;
 }
 .b-xpopup__header-actions-items:before {
   border-width: 6px;
-  margin: 0;
   border-bottom-color: #e6e6e6;
 }
 .b-xpopup__header-actions-items:after {
+  left: calc(var(--xpopup-header-actions-arrow-x) - 5px);
   border-width: 5px;
-  margin: 0 1px;
   border-bottom-color: #fff;
+}
+
+/* Меню над переключателем (flip вверх) */
+.b-xpopup__header-actions-items._above:after,
+.b-xpopup__header-actions-items._above:before {
+  bottom: auto;
+  top: 100%;
+}
+.b-xpopup__header-actions-items._above:before {
+  border-bottom-color: transparent;
+  border-top-color: #e6e6e6;
+}
+.b-xpopup__header-actions-items._above:after {
+  border-bottom-color: transparent;
+  border-top-color: #fff;
 }
 
 .b-xpopup__header-action {
@@ -801,6 +837,8 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   font-weight: normal;
   line-height: 1.5;
   color: #555 !important;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .b-xpopup__header-action-link:hover {
   background: #f9f9f9;
@@ -880,7 +918,8 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   padding: 6px 12px;
   font-size: small;
   color: #999;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 /* ============================================================
