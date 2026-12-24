@@ -2,9 +2,11 @@
  * XpopupUtils — утилиты для xpopup
  *
  * Не зависит от xpopupApi, только от jQuery.
- * Используется через $.xpopup.getUtils().
+ * Используется через XPopup.getUtils().
  */
 (function ($) {
+  const xpopupApi = globalThis.XPopup;
+
   class XpopupUtils {
     /**
      * Parse a JSON response.
@@ -39,7 +41,7 @@
       try {
         return JSON.parse(trimmedData);
       } catch (e) {
-        if ($.xpopup && $.xpopup.isDebug()) {
+        if (xpopupApi && xpopupApi.isDebug()) {
           console.warn(
             "XpopupUtils.parseJson: Failed to parse JSON",
             e.message,
@@ -464,5 +466,5 @@
   }
 
   // Сохраняем класс во внутреннем реестре xpopup (без глобальной переменной).
-  $.xpopup._XpopupUtils = XpopupUtils;
+  xpopupApi._XpopupUtils = XpopupUtils;
 })(jQuery);

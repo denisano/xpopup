@@ -1,6 +1,6 @@
 (function ($) {
-  const xpopupApi = $.xpopup;
-  const xpopupUtils = $.xpopup.getUtils();
+  const xpopupApi = globalThis.XPopup;
+  const xpopupUtils = xpopupApi.getUtils();
 
   /**
    * Вызывает коллбэк callback после получения данных окна winData.
@@ -13,7 +13,7 @@
     const delay = winData.opts.minLoadingTimeout;
     const delayedActionId = "fetchAndBuildContent_" + winData.id; // -> "fetchAndBuildContent_image-lite-n19-ck215-cv103"
     if (delay) {
-      $.xpopup.callDelayed(
+      xpopupApi.callDelayed(
         delayedActionId,
         function () {
           callback();
@@ -134,7 +134,7 @@
 
           //Уведомим слушателей об успешной загрузке данных xpopup-окна.
           //Слушатели могут отреагировать на это событие или даже изменить данные для отображения в окне.
-          $.xpopup.emit($.xpopup.EVENT_WINDOW_AJAX_SUCCESS, temp);
+          xpopupApi.emit(xpopupApi.EVENT_WINDOW_AJAX_SUCCESS, temp);
 
           if (temp.ajaxResponseOptions) {
             //Слушатели на основании полученных данных сформировали свой набор опций для отображения в окне.
@@ -192,14 +192,14 @@
       };
 
       //Allow changing ajax request options
-      $.xpopup.emit($.xpopup.EVENT_WINDOW_AJAX_REQUEST_BEFORE, ajaxRequestOpts);
+      xpopupApi.emit(xpopupApi.EVENT_WINDOW_AJAX_REQUEST_BEFORE, ajaxRequestOpts);
 
       //Let's go..
       winData._req = $.ajax(ajaxRequestOpts);
     }
   }
 
-  $.xpopup.registerPlugin("content_type.ajax", new XpopupAjaxContent());
+  xpopupApi.registerPlugin("content_type.ajax", new XpopupAjaxContent());
 
   /**
    * INLINE content source plugin
@@ -315,7 +315,7 @@
         );
 
       if (winData.opts.minLoadingTimeout) {
-        $.xpopup.callDelayed(
+        xpopupApi.callDelayed(
           //Ключ уникален для каждого окна: с общим ключом второй открываемый
           //окно-загрузчик отменяло бы отложенный fetch первого, и первое окно
           //навсегда оставалось бы в состоянии загрузки.
@@ -455,7 +455,7 @@
       }
     }
   }
-  $.xpopup.registerPlugin("content_type.inline", new XpopupInlineContent());
+  xpopupApi.registerPlugin("content_type.inline", new XpopupInlineContent());
 
   /**
    * IMAGE content source plugin
@@ -515,7 +515,7 @@
       const st = this.getStorage();
       const winData = (ctx && ctx.winData) || st.getCurrentWindow();
       const newWinData = st.getBoxNewWindow();
-      const gallery = $.xpopup.pluginGet("gallery");
+      const gallery = xpopupApi.pluginGet("gallery");
 
       // Останавливаем фоновую предзагрузку галереи и освобождаем кэш
       if (gallery && typeof gallery.release === "function") {
@@ -550,7 +550,7 @@
       if (xpopupApi.isDebug())
         console.debug("XpopupImageContent.disposeContent()", activeWinData);
 
-      const gallery = $.xpopup.pluginGet("gallery");
+      const gallery = xpopupApi.pluginGet("gallery");
       if (gallery && typeof gallery.dispose === "function") {
         gallery.dispose(activeWinData, elements);
       }
@@ -596,7 +596,7 @@
 
       const imgSrc = winData.opts.content;
       const img = document.createElement("img");
-      const gallery = $.xpopup.pluginGet("gallery");
+      const gallery = xpopupApi.pluginGet("gallery");
 
       // Собираем элементы галереи и запускаем предзагрузку соседей
       if (gallery && typeof gallery.prepare === "function") {
@@ -726,7 +726,7 @@
       winData.$img.attr("src", imgSrc);
     }
   }
-  $.xpopup.registerPlugin("content_type.image", new XpopupImageContent());
+  xpopupApi.registerPlugin("content_type.image", new XpopupImageContent());
 
   /**
    * IFRAME content source plugin
@@ -831,7 +831,7 @@
     }
   }
 
-  $.xpopup.registerPlugin("content_type.iframe", new XpopupIframeContent());
+  xpopupApi.registerPlugin("content_type.iframe", new XpopupIframeContent());
 
   /**
    * Fotorama integration plugin
@@ -873,5 +873,5 @@
         });
     }
   }
-  $.xpopup.registerPlugin("custom.fotorama", new XpopupFotoramaContent());
+  xpopupApi.registerPlugin("custom.fotorama", new XpopupFotoramaContent());
 })(jQuery);

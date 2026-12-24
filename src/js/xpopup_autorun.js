@@ -1,5 +1,5 @@
 (function ($) {
-  const xpopupApi = $.xpopup;
+  const xpopupApi = globalThis.XPopup;
 
   /**
    * Автоматическая инициализация xpopup-действий через data-атрибуты
@@ -42,17 +42,17 @@
       options.content = $el.attr("href");
     }
 
-    $.xpopup.open(options, $el[0]);
+    xpopupApi.open(options, $el[0]);
   });
 
   $(document).on("click", "[data-xpopup-close]", function (e) {
     e.preventDefault();
-    $.xpopup.close();
+    xpopupApi.close();
   });
 
   $(document).on("click", "[data-xpopup-back]", function (e) {
     e.preventDefault();
-    $.xpopup.back();
+    xpopupApi.back();
   });
 
   /**

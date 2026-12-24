@@ -1,5 +1,5 @@
 (function ($) {
-  const xpopupApi = $.xpopup;
+  const xpopupApi = globalThis.XPopup;
 
   /** Учитывает системную настройку уменьшенного движения. */
   function _prefersReducedMotion() {
@@ -375,7 +375,7 @@
               event.preventDefault();
               event.stopPropagation();
             }
-            const gallery = $.xpopup.pluginGet("gallery");
+            const gallery = xpopupApi.pluginGet("gallery");
             if (gallery && typeof gallery.go === "function") {
               gallery.go(type);
             }
@@ -418,7 +418,7 @@
 
             arrowData.clickedArrow = type;
 
-            $.xpopup.open(arrowData, $arrowTrigger);
+            xpopupApi.open(arrowData, $arrowTrigger);
           });
         }
 
@@ -967,7 +967,7 @@
     _syncCurrentItem(state, item) {
       const winData = state.winData;
       const el = state.el;
-      const winCtrl = $.xpopup.getWindowCtrl();
+      const winCtrl = xpopupApi.getWindowCtrl();
       if (winCtrl && typeof winCtrl._applyImageGalleryItem === "function") {
         winCtrl._applyImageGalleryItem(winData, item);
       }
@@ -1259,7 +1259,7 @@
 
     /** Сбрасывает зум текущего кадра перед переходом в галерее. */
     _resetZoomForNavigation(state) {
-      const winCtrl = $.xpopup.getWindowCtrl();
+      const winCtrl = xpopupApi.getWindowCtrl();
       if (winCtrl && typeof winCtrl._resetImageZoom === "function") {
         winCtrl._resetImageZoom(state.el);
       }
@@ -2128,5 +2128,5 @@
     }
   }
 
-  $.xpopup.registerPlugin("gallery", new XpopupGallery());
+  xpopupApi.registerPlugin("gallery", new XpopupGallery());
 })(jQuery);

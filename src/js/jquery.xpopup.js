@@ -2,7 +2,7 @@
   /**
    * Public static functions
    */
-  const xpopupApi = ($.xpopup = new (class XpopupApi {
+  const xpopupApi = new (class XpopupApi {
     /**
      * Public constants
      */
@@ -1100,7 +1100,41 @@
       }
 
     }
-  })()); ///xpopupApi end
+  })(); ///xpopupApi end
+
+  // Публичный глобальный объект API. В браузере доступен как XPopup и window.XPopup.
+  globalThis.XPopup = xpopupApi;
+
+  let legacyAliasWarned = false;
+  function warnLegacyAliasOnce() {
+    if (legacyAliasWarned) return;
+    legacyAliasWarned = true;
+    if (typeof console !== "undefined" && typeof console.warn === "function") {
+      console.warn(
+        "XPopup: $.xpopup is deprecated and will be removed in a future version. Use XPopup instead.",
+      );
+    }
+  }
+
+  /**
+   * @deprecated Используйте XPopup (window.XPopup). Оставлено для обратной совместимости.
+   */
+  Object.defineProperty($, "xpopup", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      warnLegacyAliasOnce();
+      return globalThis.XPopup;
+    },
+    set(value) {
+      Object.defineProperty($, "xpopup", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value,
+      });
+    },
+  });
 
   /**
    * jQuery plugin

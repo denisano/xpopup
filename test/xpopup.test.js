@@ -154,7 +154,7 @@ function stubAnimations(window, { finish = () => Promise.resolve() } = {}) {
 }
 
 test("isPhone/isTablet are recomputed after viewport changes", () => {
-  const { window, $ } = createEnv({ scripts: CORE_SCRIPTS });
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
   Object.defineProperty(window.navigator, "userAgent", {
     value:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
@@ -167,7 +167,7 @@ test("isPhone/isTablet are recomputed after viewport changes", () => {
   });
   window.ontouchstart = null;
 
-  const utils = $.xpopup.getUtils();
+  const utils = window.XPopup.getUtils();
   assert.equal(utils.isPhone(), true);
 
   window.innerWidth = 1200;
@@ -182,8 +182,8 @@ test("isPhone/isTablet are recomputed after viewport changes", () => {
 });
 
 test("isScrollbarOverlay does not cache measurements", () => {
-  const { window, $ } = createEnv({ scripts: CORE_SCRIPTS });
-  const utils = $.xpopup.getUtils();
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const utils = window.XPopup.getUtils();
   const proto = window.HTMLElement.prototype;
 
   let offsetWidth = 100;
@@ -209,8 +209,8 @@ test("isScrollbarOverlay does not cache measurements", () => {
 });
 
 test("missing plugins are handled safely without TypeErrors", () => {
-  const { $ } = createEnv({ scripts: CORE_SCRIPTS });
-  const api = $.xpopup;
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
 
   assert.equal(api.pluginGet("missing"), null);
   assert.equal(api.pluginGetContentTypePlugin("missing"), null);
@@ -226,9 +226,57 @@ test("missing plugins are handled safely without TypeErrors", () => {
   assert.equal(api.isOpen(), false);
 });
 
+test("global XPopup exposes API and $.xpopup is a deprecated alias", () => {
+  const { window, $ } = createEnv({
+    scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
+  });
+  const warnings = [];
+  const originalWarn = window.console.warn;
+  window.console.warn = (...args) => warnings.push(args.join(" "));
+
+  try {
+    assert.equal(typeof window.XPopup, "object");
+    assert.equal(window.eval("globalThis.XPopup"), window.XPopup);
+    assert.equal(window.eval("XPopup"), window.XPopup);
+    assert.equal(warnings.length, 0, "загрузка скриптов не должна ругаться");
+
+    const id = window.XPopup.open({
+      type: "inline",
+      content: "<div>Global API</div>",
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+    assert.ok(id);
+    assert.equal(window.XPopup.isOpen(), true);
+    window.XPopup.close();
+    assert.equal(window.XPopup.isOpen(), false);
+    assert.equal(warnings.length, 0, "XPopup работает без deprecation-warning");
+
+    // Первое обращение к $.xpopup возвращает тот же API и один раз предупреждает
+    assert.equal($.xpopup, window.XPopup);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /\$\.xpopup is deprecated/);
+    assert.match(warnings[0], /Use XPopup instead/);
+
+    // Повторные обращения не спамят предупреждениями
+    assert.equal($.xpopup.isOpen(), false);
+    assert.equal(warnings.length, 1);
+
+    // Старый setter продолжает работать для совместимости
+    const replacement = { custom: true };
+    $.xpopup = replacement;
+    assert.equal($.xpopup, replacement);
+    assert.equal(warnings.length, 1);
+  } finally {
+    window.console.warn = originalWarn;
+  }
+
+  window.close();
+});
+
 test("storage compares numeric and string ids consistently", () => {
-  const { $ } = createEnv({ scripts: CORE_SCRIPTS });
-  const st = $.xpopup.getStorage();
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const st = window.XPopup.getStorage();
 
   st.activateBox(1);
   const winData = {
@@ -281,7 +329,7 @@ function galleryMarkup(count, { id = "test" } = {}) {
 
 function openGallery($, window, options = {}) {
   const triggerEl = window.document.querySelector(".b-xpopup-gallery");
-  $.xpopup.open(
+  window.XPopup.open(
     {
       type: "image",
       boxAnimation: false,
@@ -290,7 +338,7 @@ function openGallery($, window, options = {}) {
     },
     triggerEl,
   );
-  const winData = $.xpopup.getStorage().getCurrentWindow();
+  const winData = window.XPopup.getStorage().getCurrentWindow();
   finishImageLoad(window, winData);
   return { triggerEl, winData };
 }
@@ -325,14 +373,14 @@ test("gallery preload cache and timer are cleared on close", async () => {
   });
   const { winData } = openGallery($, window, { preloader: true });
   const meta = winData._gallery;
-  const elements = $.xpopup.getStorage().getElements();
+  const elements = window.XPopup.getStorage().getElements();
 
   assert.ok(meta && meta.cache, "preload cache should be created");
   assert.ok(meta.preloadTimer, "delayed preload should be scheduled");
   assert.equal(Object.keys(meta.cache).length, 6);
   assert.ok(elements._galleryScene, "gallery scene should be attached");
 
-  $.xpopup.close();
+  window.XPopup.close();
 
   assert.equal(winData._gallery, null);
   assert.equal(meta.cache, null);
@@ -349,7 +397,7 @@ test("closing cancels pending size frames and gallery wheel state", async () => 
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
 
@@ -364,7 +412,7 @@ test("closing cancels pending size frames and gallery wheel state", async () => 
   assert.ok(el._sizeRaf, "resize should schedule a size frame");
   assert.ok(el._scrollRaf, "scroll should schedule a sticky-header frame");
 
-  $.xpopup.close();
+  window.XPopup.close();
 
   assert.equal(el._sizeRaf, null);
   assert.equal(el._scrollRaf, null);
@@ -387,7 +435,7 @@ test("closing during gallery drag removes window drag listeners", async () => {
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
   const added = [];
@@ -419,7 +467,7 @@ test("closing during gallery drag removes window drag listeners", async () => {
   );
   assert.ok(state.drag, "drag should be active");
 
-  $.xpopup.close();
+  window.XPopup.close();
 
   assert.equal(state._dragMoveHandler, null);
   assert.equal(el._galleryScene, null);
@@ -438,8 +486,8 @@ test("image gallery navigates smoothly in a single window with arrows, keyboard 
   const { window, $ } = createEnv({ body: galleryMarkup(3) });
   const calls = stubAnimations(window);
   const { winData } = openGallery($, window);
-  const st = $.xpopup.getStorage();
-  const gallery = $.xpopup.pluginGet("gallery");
+  const st = window.XPopup.getStorage();
+  const gallery = window.XPopup.pluginGet("gallery");
   const winId = winData.id;
 
   loadPreloaded(winData);
@@ -507,8 +555,8 @@ test("gallery transition still commits when WAAPI finish notification stalls", a
   stubAnimations(window, { finish: () => new Promise(() => {}) });
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
-  const gallery = $.xpopup.pluginGet("gallery");
-  const state = $.xpopup.getStorage().getElements()._galleryScene;
+  const gallery = window.XPopup.pluginGet("gallery");
+  const state = window.XPopup.getStorage().getElements()._galleryScene;
 
   gallery.go("right");
 
@@ -562,7 +610,7 @@ test("gallery follows horizontal trackpad wheel and ignores inertia after commit
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
   const width = window.innerWidth;
@@ -622,7 +670,7 @@ test("gallery accepts second same-direction wheel swipe during transition", asyn
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const currentImg = () =>
     window.document.querySelector(".b-xpopup-image__img");
@@ -674,7 +722,7 @@ test("gallery keeps partial wheel swipe when transition ends mid-gesture", async
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const state = $.xpopup.getStorage().getElements()._galleryScene;
+  const state = window.XPopup.getStorage().getElements()._galleryScene;
   const currentImg = () =>
     window.document.querySelector(".b-xpopup-image__img");
   const flushAnimations = async () => {
@@ -715,7 +763,7 @@ test("gallery queues reverse wheel swipe during transition after inertia", async
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const state = $.xpopup.getStorage().getElements()._galleryScene;
+  const state = window.XPopup.getStorage().getElements()._galleryScene;
   const currentImg = () =>
     window.document.querySelector(".b-xpopup-image__img");
   const flushAnimations = async () => {
@@ -749,7 +797,7 @@ test("gallery reuses cached image elements when navigating", async () => {
   loadPreloaded(winData);
 
   const meta = winData._gallery;
-  const gallery = $.xpopup.pluginGet("gallery");
+  const gallery = window.XPopup.pluginGet("gallery");
   const secondImg = meta.cache[meta.items[1].src].img;
   const firstCachedImg = meta.cache[meta.items[0].src].img;
 
@@ -776,7 +824,7 @@ test("gallery horizontal wheel below threshold returns and vertical wheel is ign
   const { winData } = openGallery($, window, { imageZoomScale: false });
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
 
@@ -804,10 +852,10 @@ test("gallery navigation during wheel gesture returns and then navigates", async
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
-  const gallery = $.xpopup.pluginGet("gallery");
+  const gallery = window.XPopup.pluginGet("gallery");
 
   img.dispatchEvent(wheelEvent(window, 40));
   assert.ok(state.wheel);
@@ -826,7 +874,7 @@ test("image gallery drag follows pointer, commits past threshold and suppresses 
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
   const width = window.innerWidth;
@@ -864,7 +912,7 @@ test("gallery horizontal drag is cancelled by pinch or second pointer", async ()
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
 
@@ -889,10 +937,10 @@ test("gallery navigation during drag cancels drag and then navigates", async () 
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
-  const gallery = $.xpopup.pluginGet("gallery");
+  const gallery = window.XPopup.pluginGet("gallery");
 
   img.dispatchEvent(pointerEvent(window, "pointerdown", { x: 600, y: 300 }));
   window.dispatchEvent(pointerEvent(window, "pointermove", { x: 500, y: 300 }));
@@ -915,7 +963,7 @@ test("image gallery drag returns below threshold and resists at no-loop edge", a
   const { winData } = openGallery($, window, { galleryLoop: false });
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
 
@@ -953,7 +1001,7 @@ test("image gallery vertical swipe still closes the window", async () => {
   window.dispatchEvent(pointerEvent(window, "pointerup", { x: 405, y: 280 }));
   await wait(20);
 
-  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(window.XPopup.isOpen(), false);
 });
 
 test("gallery waits for frame, shows error slide and keeps navigating past it", async () => {
@@ -1011,8 +1059,8 @@ test("gallery drag shows and commits error slide", async () => {
   const { window, $ } = createEnv({ body: galleryMarkup(3) });
   const { winData } = openGallery($, window, { preloader: false });
   const meta = winData._gallery;
-  const gallery = $.xpopup.pluginGet("gallery");
-  const el = $.xpopup.getStorage().getElements();
+  const gallery = window.XPopup.pluginGet("gallery");
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
 
@@ -1043,7 +1091,7 @@ test("gallery drag shows and commits error slide", async () => {
 test("initial broken image shows error slide and allows navigation away", async () => {
   const { window, $ } = createEnv({ body: galleryMarkup(3) });
   const trigger = window.document.querySelector(".b-xpopup-gallery");
-  $.xpopup.open(
+  window.XPopup.open(
     {
       type: "image",
       boxAnimation: false,
@@ -1052,7 +1100,7 @@ test("initial broken image shows error slide and allows navigation away", async 
     },
     trigger,
   );
-  const winData = $.xpopup.getStorage().getCurrentWindow();
+  const winData = window.XPopup.getStorage().getCurrentWindow();
   winData.$img.trigger("error");
   await wait(20);
 
@@ -1139,7 +1187,7 @@ test("image gallery updates download/share metadata and title for each frame", a
 test("single image gallery has no arrows or counter and ignores navigation", () => {
   const { window, $ } = createEnv({ body: galleryMarkup(1) });
   const { winData } = openGallery($, window);
-  const gallery = $.xpopup.pluginGet("gallery");
+  const gallery = window.XPopup.pluginGet("gallery");
 
   assert.equal($(".b-xpopup__arrow_left").length, 0);
   assert.equal($(".b-xpopup__arrow_right").length, 0);
@@ -1171,11 +1219,11 @@ test("gallery arrows expose accessible button semantics and keyboard activation"
 });
 
 test("explicit leftArrowData still opens a chained window for regular popups", () => {
-  const { $ } = createEnv({
+  const { window, $ } = createEnv({
     body: `<div id="one" style="display:none">One</div><div id="two" style="display:none">Two</div>`,
   });
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "#one",
     leftArrowData: { type: "inline", content: "#two" },
@@ -1185,55 +1233,55 @@ test("explicit leftArrowData still opens a chained window for regular popups", (
 
   assert.equal($(".b-xpopup__arrow_left").length, 1);
   $(".b-xpopup__arrow_left").trigger("click");
-  assert.equal($.xpopup.getStorage().getBox().windows.length, 2);
+  assert.equal(window.XPopup.getStorage().getBox().windows.length, 2);
   assert.equal(
-    $.xpopup.getStorage().getCurrentWindow().opts.content,
+    window.XPopup.getStorage().getCurrentWindow().opts.content,
     "#two",
   );
 });
 
 test("autorun opens direct xpopup hash link", async () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     url: "http://localhost/#xpopup=type:inline,content:%23pop1",
     body: `<div id="pop1" style="display:none">Hello</div>`,
     scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
   });
 
   await wait(50);
-  assert.equal($.xpopup.isOpen(), true);
+  assert.equal(window.XPopup.isOpen(), true);
   window.close();
 });
 
 test("autorun ignores hash tabs inside popup and closes on empty hash", async () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="pop1" style="display:none">Hello</div>`,
     scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
   });
   await wait(30);
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "#pop1",
     boxAnimation: false,
     bgAnimation: false,
   });
-  assert.equal($.xpopup.isOpen(), true);
+  assert.equal(window.XPopup.isOpen(), true);
 
   window.location.hash = "#tab-2";
   await wait(50);
   assert.equal(
-    $.xpopup.isOpen(),
+    window.XPopup.isOpen(),
     true,
     "clicking an in-page hash tab must not close popup",
   );
 
   window.location.hash = "";
   await wait(50);
-  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(window.XPopup.isOpen(), false);
 });
 
 test("autorun closes popup when navigating back past xpopup hash", async () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     url: "http://localhost/#section",
     body: `<div id="pop1" style="display:none">Hello</div>`,
     scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
@@ -1242,20 +1290,20 @@ test("autorun closes popup when navigating back past xpopup hash", async () => {
 
   window.location.hash = "xpopup=type:inline,content:%23pop1";
   await wait(50);
-  assert.equal($.xpopup.isOpen(), true);
+  assert.equal(window.XPopup.isOpen(), true);
 
   window.location.hash = "#tab-2";
   await wait(50);
-  assert.equal($.xpopup.isOpen(), true);
+  assert.equal(window.XPopup.isOpen(), true);
 
   window.history.back();
   await wait(100);
-  assert.equal($.xpopup.isOpen(), true, "back to xpopup hash keeps popup open");
+  assert.equal(window.XPopup.isOpen(), true, "back to xpopup hash keeps popup open");
 
   window.history.back();
   await wait(100);
   assert.equal(
-    $.xpopup.isOpen(),
+    window.XPopup.isOpen(),
     false,
     "back to non-xpopup hash closes popup",
   );
@@ -1310,7 +1358,7 @@ test("autorun delegates data actions inside AJAX-loaded content", async () => {
   const $ajaxContent = $(".b-xpopup__content");
   assert.ok($ajaxContent.find("#ajax-open-inline").length);
   assert.equal(
-    $.xpopup.getCurrentWindow().opts.headerSubcaption,
+    window.XPopup.getCurrentWindow().opts.headerSubcaption,
     "Loaded",
   );
   assert.ok($(".b-xpopup__header-actions-toggler").length);
@@ -1318,8 +1366,8 @@ test("autorun delegates data actions inside AJAX-loaded content", async () => {
   // Действие внутри AJAX-контента открывает вложенное inline-окно
   $ajaxContent.find("#ajax-open-inline").trigger("click");
   await wait(30);
-  assert.equal($.xpopup.getStorage().getBox().windows.length, 2);
-  assert.equal($.xpopup.getCurrentWindow().opts.headerCaption, "Nested inline");
+  assert.equal(window.XPopup.getStorage().getBox().windows.length, 2);
+  assert.equal(window.XPopup.getCurrentWindow().opts.headerCaption, "Nested inline");
 
   // data-xpopup-back возвращает к AJAX-окну (его контент загружается заново)
   $("#nested-back").trigger("click");
@@ -1333,12 +1381,12 @@ test("autorun delegates data actions inside AJAX-loaded content", async () => {
     calls[1],
   );
   await wait(30);
-  assert.equal($.xpopup.getCurrentWindow().opts.headerCaption, "AJAX");
+  assert.equal(window.XPopup.getCurrentWindow().opts.headerCaption, "AJAX");
 
   // data-xpopup-close в AJAX-контенте закрывает окно
   $(".b-xpopup__content #ajax-close").trigger("click");
   await wait(30);
-  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(window.XPopup.isOpen(), false);
   window.close();
 });
 
@@ -1363,22 +1411,22 @@ test("data container options override trigger data attributes", async () => {
   $("#open-with-content-options").trigger("click");
   await wait(30);
 
-  const winData = $.xpopup.getCurrentWindow();
+  const winData = window.XPopup.getCurrentWindow();
   assert.equal(winData.opts.skin, "strong");
   assert.equal(winData.opts.headerCaption, "Content caption");
-  $.xpopup.close();
+  window.XPopup.close();
   window.close();
 });
 
 test("focus moves into popup and returns to trigger on close", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: '<button id="focus-trigger">Open</button>',
   });
   const trigger = window.document.getElementById("focus-trigger");
   trigger.focus();
   assert.equal(window.document.activeElement, trigger);
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Focus content</div>",
     boxAnimation: false,
@@ -1388,19 +1436,19 @@ test("focus moves into popup and returns to trigger on close", () => {
   const box = window.document.querySelector(".b-xpopup__box");
   assert.equal(window.document.activeElement, box);
 
-  $.xpopup.close();
+  window.XPopup.close();
   assert.equal(window.document.activeElement, trigger);
 });
 
 test("closing does not steal focus moved outside popup", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: '<button id="focus-trigger">Open</button><input id="outside-input">',
   });
   const trigger = window.document.getElementById("focus-trigger");
   const outside = window.document.getElementById("outside-input");
   trigger.focus();
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Focus content</div>",
     boxAnimation: false,
@@ -1409,7 +1457,7 @@ test("closing does not steal focus moved outside popup", () => {
   outside.focus();
   assert.equal(window.document.activeElement, outside);
 
-  $.xpopup.close();
+  window.XPopup.close();
   assert.equal(window.document.activeElement, outside);
 });
 
@@ -1418,7 +1466,7 @@ test("dialog exposes ARIA role, name and keyboard-operable controls", () => {
     body: '<button id="aria-trigger" title="Триггер">Open</button>',
   });
 
-  $.xpopup.open(
+  window.XPopup.open(
     {
       type: "inline",
       content: "<div>ARIA content</div>",
@@ -1464,7 +1512,7 @@ test("dialog exposes ARIA role, name and keyboard-operable controls", () => {
 
   // Enter на кастомной кнопке закрытия закрывает окно
   $(close).trigger($.Event("keydown", { keyCode: 13 }));
-  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(window.XPopup.isOpen(), false);
 });
 
 test("headerActions call action callbacks and respect disabled state", () => {
@@ -1475,7 +1523,7 @@ test("headerActions call action callbacks and respect disabled state", () => {
   let lastEvent = null;
   let lastThis = null;
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Body</div>",
     headerCaption: "Actions",
@@ -1524,7 +1572,7 @@ test("headerActions call action callbacks and respect disabled state", () => {
   assert.equal(lastEvent.type, "click");
   assert.equal(lastCtx.actionId, "save");
   assert.equal(lastCtx.actionIndex, 0);
-  assert.equal(lastCtx.windowId, $.xpopup.getCurrentWindow().id);
+  assert.equal(lastCtx.windowId, window.XPopup.getCurrentWindow().id);
   assert.equal(lastCtx.$menu.length, 1);
   assert.equal(typeof lastCtx.updateAction, "function");
   assert.equal(typeof lastCtx.updateActions, "function");
@@ -1535,12 +1583,12 @@ test("headerActions call action callbacks and respect disabled state", () => {
   assert.equal(disabledEvent.isDefaultPrevented(), true);
 
   // Простые ссылки без action не блокируют переход
-  $.xpopup.update({ headerActions: [{ title: "Site", url: "https://example.com/" }] });
+  window.XPopup.update({ headerActions: [{ title: "Site", url: "https://example.com/" }] });
   const plainLink = doc.querySelector(".b-xpopup__header-action-link");
   const plainEvent = $.Event("click");
   $(plainLink).trigger(plainEvent);
   assert.equal(plainEvent.isDefaultPrevented(), false);
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("headerActions ajax shows busy state and updates item after success", () => {
@@ -1552,7 +1600,7 @@ test("headerActions ajax shows busy state and updates item after success", () =>
   };
 
   const events = [];
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Body</div>",
     headerCaption: "Модерация",
@@ -1593,7 +1641,7 @@ test("headerActions ajax shows busy state and updates item after success", () =>
   const toggler = box.querySelector(".b-xpopup__header-actions-toggler");
   $(toggler).trigger("click");
   assert.equal(toggler.getAttribute("aria-expanded"), "true");
-  assert.equal(toggler.getAttribute("aria-controls"), "xpopup-header-actions-items-" + $.xpopup.getCurrentWindow().id);
+  assert.equal(toggler.getAttribute("aria-controls"), "xpopup-header-actions-items-" + window.XPopup.getCurrentWindow().id);
 
   let link = box.querySelector(".b-xpopup__header-action-link");
   link.focus();
@@ -1630,7 +1678,7 @@ test("headerActions ajax shows busy state and updates item after success", () =>
 
   $(link).trigger("click");
   assert.deepEqual(events[events.length - 1], ["next"]);
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("headerActions ajax handles errors and programmatic updates", () => {
@@ -1644,7 +1692,7 @@ test("headerActions ajax handles errors and programmatic updates", () => {
   };
 
   let errors = 0;
-  const parentId = $.xpopup.open({
+  const parentId = window.XPopup.open({
     id: "parent-with-actions",
     type: "inline",
     content: "#p1",
@@ -1657,7 +1705,7 @@ test("headerActions ajax handles errors and programmatic updates", () => {
       { id: "later", title: "Позже", url: "#later" },
     ],
   });
-  const childId = $.xpopup.open({
+  const childId = window.XPopup.open({
     type: "inline",
     content: "#p2",
     headerCaption: "Child",
@@ -1669,7 +1717,7 @@ test("headerActions ajax handles errors and programmatic updates", () => {
   assert.notEqual(parentId, childId);
 
   // Программно добавляем ajax-пункт в фоновое окно по id
-  $.xpopup.updateHeaderAction(
+  window.XPopup.updateHeaderAction(
     "load",
     {
       ajax: true,
@@ -1680,23 +1728,23 @@ test("headerActions ajax handles errors and programmatic updates", () => {
     },
     parentId,
   );
-  const parentWin = $.xpopup.getWindow(parentId);
+  const parentWin = window.XPopup.getWindow(parentId);
   assert.equal(parentWin.opts.headerActions[0].title, "Загрузить");
   assert.equal(parentWin.opts.headerActions[0].ajax, true);
 
   // Патч-функция и удаление пункта
-  $.xpopup.updateHeaderAction(
+  window.XPopup.updateHeaderAction(
     "later",
     (item) => ({ title: item.title + "!" }),
     parentId,
   );
-  assert.equal($.xpopup.getWindow(parentId).opts.headerActions[1].title, "Позже!");
-  $.xpopup.updateHeaderAction(1, () => null, parentId);
-  assert.equal($.xpopup.getWindow(parentId).opts.headerActions.length, 1);
+  assert.equal(window.XPopup.getWindow(parentId).opts.headerActions[1].title, "Позже!");
+  window.XPopup.updateHeaderAction(1, () => null, parentId);
+  assert.equal(window.XPopup.getWindow(parentId).opts.headerActions.length, 1);
 
   // Возвращаемся в родительское окно и проверяем рендер
-  $.xpopup.back();
-  assert.equal($.xpopup.getCurrentWindow().id, parentId);
+  window.XPopup.back();
+  assert.equal(window.XPopup.getCurrentWindow().id, parentId);
   const box = window.document.querySelector(".b-xpopup__box");
   let link = box.querySelector(".b-xpopup__header-action-link");
   assert.equal(link.getAttribute("href"), "/api/load.php");
@@ -1713,7 +1761,7 @@ test("headerActions ajax handles errors and programmatic updates", () => {
   assert.equal(link.getAttribute("aria-busy"), null);
 
   // Замена всего массива действий и скрытие меню через null
-  $.xpopup.updateHeaderActions(
+  window.XPopup.updateHeaderActions(
     [{ id: "only", title: "Только один", url: "#only" }],
     parentId,
   );
@@ -1725,19 +1773,19 @@ test("headerActions ajax handles errors and programmatic updates", () => {
     box.querySelector(".b-xpopup__header-action-link").textContent.trim(),
     "Только один",
   );
-  $.xpopup.updateHeaderActions(null, parentId);
+  window.XPopup.updateHeaderActions(null, parentId);
   assert.equal(box.querySelector(".b-xpopup__header-actions"), null);
   assert.equal(
-    $.xpopup.updateHeaderAction("missing", { title: "x" }, parentId),
+    window.XPopup.updateHeaderAction("missing", { title: "x" }, parentId),
     null,
   );
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("headerActions toggler and action links work from keyboard", () => {
   const { window, $ } = createEnv();
   const calls = [];
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Body</div>",
     headerCaption: "Keys",
@@ -1773,12 +1821,12 @@ test("headerActions toggler and action links work from keyboard", () => {
   $(link).trigger(linkSpace);
   assert.equal(linkSpace.isDefaultPrevented(), true);
   assert.deepEqual(calls, ["click"]);
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("Space activates role=button links while Enter stays native", () => {
   const { window, $ } = createEnv();
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content:
       '<a id="aria-link-btn" href="javascript:void(0);" role="button">Action</a>',
@@ -1801,16 +1849,16 @@ test("Space activates role=button links while Enter stays native", () => {
   $(link).trigger(spaceEvent);
   assert.equal(spaceEvent.isDefaultPrevented(), true);
   assert.equal(clicks, 1);
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("dialog accessible name follows header caption and trigger fallback", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: '<button id="aria-fallback" title="Заголовок триггера">Open</button>',
   });
   const trigger = window.document.getElementById("aria-fallback");
 
-  $.xpopup.open(
+  window.XPopup.open(
     {
       type: "inline",
       content: "<div>Body</div>",
@@ -1827,15 +1875,15 @@ test("dialog accessible name follows header caption and trigger fallback", () =>
   const firstId = firstCaption.id;
   assert.ok(firstId);
 
-  $.xpopup.update({ headerCaption: "Второй заголовок" });
+  window.XPopup.update({ headerCaption: "Второй заголовок" });
   const secondCaption = box.querySelector(".b-xpopup__header-caption");
   assert.equal(secondCaption.textContent, "Второй заголовок");
   assert.equal(box.getAttribute("aria-labelledby"), secondCaption.id);
   assert.notEqual(secondCaption.id, firstId);
-  $.xpopup.close();
+  window.XPopup.close();
 
   // Без видимого заголовка имя берётся из title/aria-label триггера
-  $.xpopup.open(
+  window.XPopup.open(
     {
       type: "inline",
       content: "<div>Body</div>",
@@ -1854,12 +1902,12 @@ test("dialog accessible name follows header caption and trigger fallback", () =>
     "Скрытый заголовок",
     "headerCaption should be used as a text label when header is hidden",
   );
-  $.xpopup.update({ headerCaption: "" });
+  window.XPopup.update({ headerCaption: "" });
   assert.equal(
     hiddenBox.getAttribute("aria-label"),
     "Заголовок триггера",
   );
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("focus-visible styles are defined for dialog controls", () => {
@@ -2009,7 +2057,7 @@ test("compact windows keep side insets when they reach viewport edges unless ful
     };
 
     try {
-      $.xpopup.open({
+      window.XPopup.open({
         type: "inline",
         content: "#mobile-popup-content",
         headerCaption: "Mobile",
@@ -2033,19 +2081,19 @@ test("compact windows keep side insets when they reach viewport edges unless ful
     } finally {
       $.fn.css = originalCss;
       $.fn.outerHeight = originalOuterHeight;
-      if ($.xpopup.isOpen()) {
-        $.xpopup.close();
+      if (window.XPopup.isOpen()) {
+        window.XPopup.close();
       }
     }
   }
 });
 
 test("open() returns window id and window getters expose winData", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="pop1" style="display:none">Hello</div>`,
   });
 
-  const id = $.xpopup.open({
+  const id = window.XPopup.open({
     type: "inline",
     content: "#pop1",
     headerCaption: "One",
@@ -2055,23 +2103,23 @@ test("open() returns window id and window getters expose winData", () => {
 
   assert.equal(typeof id, "string");
   assert.ok(id.length > 0);
-  assert.equal($.xpopup.getCurrentWindow().id, id);
-  assert.equal($.xpopup.getWindow(id).id, id);
-  assert.equal($.xpopup.getWindow("missing-id"), null);
-  assert.equal($.xpopup.getWindows().length, 1);
-  assert.equal($.xpopup.getWindows()[0].id, id);
+  assert.equal(window.XPopup.getCurrentWindow().id, id);
+  assert.equal(window.XPopup.getWindow(id).id, id);
+  assert.equal(window.XPopup.getWindow("missing-id"), null);
+  assert.equal(window.XPopup.getWindows().length, 1);
+  assert.equal(window.XPopup.getWindows()[0].id, id);
 
-  $.xpopup.close();
-  assert.equal($.xpopup.getCurrentWindow(), null);
+  window.XPopup.close();
+  assert.equal(window.XPopup.getCurrentWindow(), null);
   assert.equal(window.document.querySelector("#pop1") !== null, true);
 });
 
 test("update() changes options without losing content DOM state", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="pop1" style="display:none"><input id="keep-input" value="initial"></div>`,
   });
 
-  const id = $.xpopup.open({
+  const id = window.XPopup.open({
     type: "inline",
     content: "#pop1",
     headerCaption: "One",
@@ -2082,13 +2130,13 @@ test("update() changes options without losing content DOM state", () => {
   const input = window.document.querySelector("#keep-input");
   input.value = "typed by user";
 
-  $.xpopup.update({
+  window.XPopup.update({
     headerCaption: "Two",
     skin: "vk",
     footerActions: [{ text: "Закрыть", xtype: "close" }],
   });
 
-  assert.equal($.xpopup.getWindow(id).opts.headerCaption, "Two");
+  assert.equal(window.XPopup.getWindow(id).opts.headerCaption, "Two");
   assert.equal(
     window.document
       .querySelector(".b-xpopup__header-caption")
@@ -2107,18 +2155,18 @@ test("update() changes options without losing content DOM state", () => {
   );
   assert.ok(window.document.querySelector(".b-xpopup__footer"));
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("update() replaces inline content and restores previous inline node", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `
       <div id="pop1" style="display:none">First content</div>
       <div id="pop2" style="display:none">Second content</div>
     `,
   });
 
-  const id = $.xpopup.open({
+  const id = window.XPopup.open({
     type: "inline",
     content: "#pop1",
     headerCaption: "Inline",
@@ -2131,7 +2179,7 @@ test("update() replaces inline content and restores previous inline node", () =>
     "First content",
   );
 
-  $.xpopup.update({ content: "#pop2" });
+  window.XPopup.update({ content: "#pop2" });
   assert.equal(
     window.document.querySelector(".b-xpopup__content").textContent.trim(),
     "Second content",
@@ -2142,9 +2190,9 @@ test("update() replaces inline content and restores previous inline node", () =>
   );
   // Старый inline-узел возвращён на исходное место в документе
   assert.ok(window.document.querySelector("body > #pop1"));
-  assert.equal($.xpopup.getWindow(id).opts.content, "#pop2");
+  assert.equal(window.XPopup.getWindow(id).opts.content, "#pop2");
 
-  $.xpopup.update({ html: '<div class="raw-html">Raw HTML content</div>' });
+  window.XPopup.update({ html: '<div class="raw-html">Raw HTML content</div>' });
   assert.equal(
     window.document.querySelector(".b-xpopup__content .raw-html").textContent,
     "Raw HTML content",
@@ -2152,18 +2200,18 @@ test("update() replaces inline content and restores previous inline node", () =>
   // #pop2 тоже возвращён в документ после замены на raw HTML
   assert.ok(window.document.querySelector("body > #pop2"));
 
-  $.xpopup.close();
+  window.XPopup.close();
   assert.ok(window.document.querySelector("body > #pop1"));
   assert.ok(window.document.querySelector("body > #pop2"));
 });
 
 test("chained inline windows replace previous content instead of appending", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
 
   const contentContainer = () =>
     window.document.querySelector(".b-xpopup__content");
 
-  const firstId = $.xpopup.open({
+  const firstId = window.XPopup.open({
     type: "inline",
     headerCaption: "Step 1",
     content: '<div class="step-one">Step one</div>',
@@ -2176,7 +2224,7 @@ test("chained inline windows replace previous content instead of appending", () 
 
   // Открываем второе окно несколько раз — контент не должен накапливаться.
   for (let i = 0; i < 3; i++) {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       headerCaption: "Step 2",
       backBtn: true,
@@ -2190,19 +2238,19 @@ test("chained inline windows replace previous content instead of appending", () 
   }
 
   // Возврат по цепочке также заменяет контент, а не добавляет его.
-  for (let i = 0; i < 5 && $.xpopup.getCurrentWindow().id !== firstId; i++) {
-    $.xpopup.back();
+  for (let i = 0; i < 5 && window.XPopup.getCurrentWindow().id !== firstId; i++) {
+    window.XPopup.back();
     assert.equal(contentContainer().children.length, 1);
   }
-  assert.equal($.xpopup.getCurrentWindow().id, firstId);
+  assert.equal(window.XPopup.getCurrentWindow().id, firstId);
   assert.equal(contentContainer().children.length, 1);
   assert.equal(contentContainer().textContent.trim(), "Step one");
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("close('win') animates back from the real window size, not the empty shell", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
   const calls = stubAnimations(window, {
     finish: () => new Promise(() => {}),
   });
@@ -2235,7 +2283,7 @@ test("close('win') animates back from the real window size, not the empty shell"
   };
 
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       headerCaption: "Parent",
       html: '<div class="parent-content">Parent</div>',
@@ -2243,7 +2291,7 @@ test("close('win') animates back from the real window size, not the empty shell"
       bgAnimation: false,
     });
 
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       headerCaption: "Child",
       backBtn: true,
@@ -2253,7 +2301,7 @@ test("close('win') animates back from the real window size, not the empty shell"
       resizeAnimation: false,
     });
 
-    $.xpopup.close("win");
+    window.XPopup.close("win");
 
     const containerAnimations = calls.filter((c) =>
       c.target.classList.contains("b-xpopup__content-container"),
@@ -2263,18 +2311,18 @@ test("close('win') animates back from the real window size, not the empty shell"
     assert.equal(containerAnimations[0].keyframes[1].height, "120px");
   } finally {
     window.Element.prototype.getBoundingClientRect = originalRect;
-    if ($.xpopup.isOpen()) {
-      $.xpopup.close();
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
     }
   }
 });
 
 test("back() restores parent window opened with html option", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
   const content = () =>
     window.document.querySelector(".b-xpopup__content").textContent.trim();
 
-  const firstId = $.xpopup.open({
+  const firstId = window.XPopup.open({
     type: "inline",
     headerCaption: "First",
     html: '<div class="html-parent">Parent html</div>',
@@ -2283,7 +2331,7 @@ test("back() restores parent window opened with html option", () => {
     resizeAnimation: false,
   });
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     headerCaption: "Second",
     backBtn: true,
@@ -2295,15 +2343,15 @@ test("back() restores parent window opened with html option", () => {
 
   assert.equal(content(), "Child html");
 
-  $.xpopup.back();
-  assert.equal($.xpopup.getCurrentWindow().id, firstId);
+  window.XPopup.back();
+  assert.equal(window.XPopup.getCurrentWindow().id, firstId);
   assert.equal(content(), "Parent html");
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("update() updates content of a background window by id", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `
       <div id="parent1" style="display:none">Parent 1</div>
       <div id="parent2" style="display:none">Parent 2</div>
@@ -2311,7 +2359,7 @@ test("update() updates content of a background window by id", () => {
     `,
   });
 
-  const parentId = $.xpopup.open({
+  const parentId = window.XPopup.open({
     id: "api-parent",
     type: "inline",
     content: "#parent1",
@@ -2321,7 +2369,7 @@ test("update() updates content of a background window by id", () => {
   });
   assert.equal(parentId, "api-parent");
 
-  const childId = $.xpopup.open({
+  const childId = window.XPopup.open({
     type: "inline",
     content: "#child",
     headerCaption: "Child",
@@ -2329,23 +2377,23 @@ test("update() updates content of a background window by id", () => {
     bgAnimation: false,
   });
   assert.notEqual(childId, parentId);
-  assert.equal($.xpopup.getCurrentWindow().id, childId);
+  assert.equal(window.XPopup.getCurrentWindow().id, childId);
 
   // Фоновое (не текущее) окно обновляем по id
-  const updated = $.xpopup.update(
+  const updated = window.XPopup.update(
     { headerCaption: "Parent updated", content: "#parent2" },
     parentId,
   );
   assert.equal(updated.id, parentId);
-  assert.equal($.xpopup.getWindow(parentId).opts.headerCaption, "Parent updated");
+  assert.equal(window.XPopup.getWindow(parentId).opts.headerCaption, "Parent updated");
   // Текущее окно осталось прежним
   assert.equal(
     window.document.querySelector(".b-xpopup__content").textContent.trim(),
     "Child",
   );
 
-  $.xpopup.back();
-  assert.equal($.xpopup.getCurrentWindow().id, parentId);
+  window.XPopup.back();
+  assert.equal(window.XPopup.getCurrentWindow().id, parentId);
   assert.equal(
     window.document
       .querySelector(".b-xpopup__header-caption")
@@ -2357,13 +2405,13 @@ test("update() updates content of a background window by id", () => {
     "Parent 2",
   );
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("update() reloads iframe content source and supports id-first call", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
 
-  const id = $.xpopup.open({
+  const id = window.XPopup.open({
     type: "iframe",
     content: "https://example.com/first",
     headerCaption: "Frame",
@@ -2371,7 +2419,7 @@ test("update() reloads iframe content source and supports id-first call", () => 
     bgAnimation: false,
   });
 
-  $.xpopup.update(id, { content: "https://example.com/second" });
+  window.XPopup.update(id, { content: "https://example.com/second" });
 
   assert.equal(
     window.document
@@ -2380,10 +2428,10 @@ test("update() reloads iframe content source and supports id-first call", () => 
     "https://example.com/second",
   );
 
-  assert.equal($.xpopup.update({ content: "x" }, "unknown-id"), null);
-  assert.equal($.xpopup.update(null), null);
+  assert.equal(window.XPopup.update({ content: "x" }, "unknown-id"), null);
+  assert.equal(window.XPopup.update(null), null);
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("update() reloads AJAX content and ignores stale responses", async () => {
@@ -2402,7 +2450,7 @@ test("update() reloads AJAX content and ignores stale responses", async () => {
     return req;
   };
 
-  const id = $.xpopup.open({
+  const id = window.XPopup.open({
     type: "ajax",
     content: "https://example.com/first",
     headerCaption: "AJAX",
@@ -2412,7 +2460,7 @@ test("update() reloads AJAX content and ignores stale responses", async () => {
 
   assert.equal(calls.length, 1);
 
-  $.xpopup.update({ content: "https://example.com/second" });
+  window.XPopup.update({ content: "https://example.com/second" });
   assert.equal(calls.length, 2);
   assert.equal(calls[0].aborted, true);
   assert.equal(calls[1].opts.url, "https://example.com/second");
@@ -2430,10 +2478,10 @@ test("update() reloads AJAX content and ignores stale responses", async () => {
       .textContent,
     "Second",
   );
-  assert.equal($.xpopup.getWindow(id).opts.content, "https://example.com/second");
+  assert.equal(window.XPopup.getWindow(id).opts.content, "https://example.com/second");
 
   // Повторное обновление уже загруженного окна
-  $.xpopup.update({ content: "https://example.com/third" });
+  window.XPopup.update({ content: "https://example.com/third" });
   assert.equal(calls.length, 3);
   calls[2].opts.success("<div class='ajax-third'>Third</div>", "success", calls[2]);
   assert.equal(
@@ -2442,7 +2490,7 @@ test("update() reloads AJAX content and ignores stale responses", async () => {
     "Third",
   );
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("update() keeps window height while new content is loading", () => {
@@ -2458,7 +2506,7 @@ test("update() keeps window height while new content is loading", () => {
     return req;
   };
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "ajax",
     content: "https://example.com/first",
     headerCaption: "AJAX",
@@ -2472,7 +2520,7 @@ test("update() keeps window height while new content is loading", () => {
   };
 
   try {
-    $.xpopup.update({ content: "https://example.com/second" });
+    window.XPopup.update({ content: "https://example.com/second" });
 
     const container = window.document.querySelector(
       ".b-xpopup__content-container",
@@ -2492,16 +2540,16 @@ test("update() keeps window height while new content is loading", () => {
     );
   } finally {
     $.fn.outerHeight = originalOuterHeight;
-    $.xpopup.close();
+    window.XPopup.close();
   }
 });
 
 test("update() changes content type and ignores unknown id-only open", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="pop-type" style="display:none">Inline type</div>`,
   });
 
-  const id = $.xpopup.open({
+  const id = window.XPopup.open({
     type: "inline",
     content: "#pop-type",
     headerCaption: "Type",
@@ -2509,23 +2557,23 @@ test("update() changes content type and ignores unknown id-only open", () => {
     bgAnimation: false,
   });
 
-  $.xpopup.update({
+  window.XPopup.update({
     type: "iframe",
     content: "https://example.com/embed",
   });
 
   assert.ok(window.document.querySelector(".b-xpopup__content iframe"));
-  assert.equal($.xpopup.getWindow(id).opts.type, "iframe");
+  assert.equal(window.XPopup.getWindow(id).opts.type, "iframe");
   assert.ok(window.document.querySelector("body > #pop-type"));
 
-  $.xpopup.close();
+  window.XPopup.close();
 
   assert.throws(
-    () => $.xpopup.open({ id: "missing-window" }),
+    () => window.XPopup.open({ id: "missing-window" }),
     (err) => err.name === "SyntaxError",
   );
-  assert.equal($.xpopup.update({}), null);
-  assert.equal($.xpopup.update({ headerCaption: "x" }, "missing-window"), null);
+  assert.equal(window.XPopup.update({}), null);
+  assert.equal(window.XPopup.update({ headerCaption: "x" }, "missing-window"), null);
 });
 
 test("resizeAnimation animates update() size changes by default", () => {
@@ -2570,7 +2618,7 @@ test("resizeAnimation animates update() size changes by default", () => {
   let container;
   let oldTop;
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       content: "#pop-resize",
       headerCaption: "Old",
@@ -2597,7 +2645,7 @@ test("resizeAnimation animates update() size changes by default", () => {
     });
     container.getBoundingClientRect = () => rectFor(hasNewContent());
 
-    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+    window.XPopup.update({ html: '<div class="resize-new">New</div>' });
 
     assert.equal(containerCalls().length, 1);
     const animation = containerCalls()[0];
@@ -2620,14 +2668,14 @@ test("resizeAnimation animates update() size changes by default", () => {
     ]);
 
     // Закрытие прерывает анимацию
-    $.xpopup.close();
+    window.XPopup.close();
     assert.equal(animation.canceled, true);
     assert.equal(window.document.querySelector(".b-xpopup__box"), null);
   } finally {
     $.fn.css = originalCss;
     $.fn.outerHeight = originalOuterHeight;
-    if ($.xpopup.isOpen()) {
-      $.xpopup.close();
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
     }
   }
 });
@@ -2657,7 +2705,7 @@ test("resizeAnimation: false keeps instant resize on update()", () => {
   };
 
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       content: "#pop-resize-off",
       headerCaption: "Old",
@@ -2678,20 +2726,20 @@ test("resizeAnimation: false keeps instant resize on update()", () => {
       bottom: 484,
     });
 
-    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+    window.XPopup.update({ html: '<div class="resize-new">New</div>' });
 
     assert.equal(containerCalls().length, 0);
   } finally {
     $.fn.outerHeight = originalOuterHeight;
-    $.xpopup.close();
+    window.XPopup.close();
   }
 });
 
 test("box opening animation works for independent boxes", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
   const calls = stubAnimations(window);
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Box one</div>",
     headerCaption: "One",
@@ -2700,7 +2748,7 @@ test("box opening animation works for independent boxes", () => {
     bgAnimation: false,
     resizeAnimation: false,
   });
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Box two</div>",
     headerCaption: "Two",
@@ -2717,11 +2765,11 @@ test("box opening animation works for independent boxes", () => {
   assert.equal(boxAnimations[0].timing.duration, 300);
   assert.equal(boxAnimations[1].timing.duration, 300);
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("independent boxes keep separate focus and close one by one", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: '<button id="box-trigger-1">One</button><button id="box-trigger-2">Two</button>',
   });
   const doc = window.document;
@@ -2735,7 +2783,7 @@ test("independent boxes keep separate focus and close one by one", () => {
   };
 
   trigger1.focus();
-  $.xpopup.open(
+  window.XPopup.open(
     {
       ...base,
       boxId: 1,
@@ -2752,7 +2800,7 @@ test("independent boxes keep separate focus and close one by one", () => {
   assert.equal(doc.activeElement, box1);
 
   trigger2.focus();
-  $.xpopup.open(
+  window.XPopup.open(
     {
       ...base,
       boxId: 2,
@@ -2775,23 +2823,23 @@ test("independent boxes keep separate focus and close one by one", () => {
   );
 
   // Закрываем активный второй бокс: первый остаётся и сохраняет свои данные.
-  $.xpopup.close("box");
+  window.XPopup.close("box");
   assert.equal(doc.querySelectorAll(".b-xpopup__box").length, 1);
   assert.equal(doc.activeElement, trigger2);
-  assert.equal($.xpopup.isOpen(), true);
-  assert.equal($.xpopup.getCurrentWindow().opts.headerCaption, "One");
+  assert.equal(window.XPopup.isOpen(), true);
+  assert.equal(window.XPopup.getCurrentWindow().opts.headerCaption, "One");
 
   // Фокус снова внутри первого бокса — закрытие возвращает его первому триггеру.
   box1.focus();
   assert.equal(doc.activeElement, box1);
-  $.xpopup.close("box");
+  window.XPopup.close("box");
   assert.equal(doc.querySelectorAll(".b-xpopup__box").length, 0);
-  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(window.XPopup.isOpen(), false);
   assert.equal(doc.activeElement, trigger1);
 });
 
 test("prefers-reduced-motion disables opening and resize animations", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="pop-reduced" style="display:none">Content</div>`,
   });
   const calls = stubAnimations(window);
@@ -2804,19 +2852,19 @@ test("prefers-reduced-motion disables opening and resize animations", () => {
     removeListener() {},
   });
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "#pop-reduced",
     headerCaption: "Reduced",
     bgAnimation: true,
   });
-  $.xpopup.update({ html: "<div>Changed</div>" });
+  window.XPopup.update({ html: "<div>Changed</div>" });
 
   const containerCalls = calls.filter((c) =>
     c.target.classList.contains("b-xpopup__content-container"),
   );
   assert.equal(containerCalls.length, 0);
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("resizeAnimation moves outside close button together with window", () => {
@@ -2897,7 +2945,7 @@ test("resizeAnimation moves outside close button together with window", () => {
   };
 
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       content: "#pop-resize-outside",
       headerCaption: "Old",
@@ -2906,7 +2954,7 @@ test("resizeAnimation moves outside close button together with window", () => {
       bgAnimation: false,
     });
 
-    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+    window.XPopup.update({ html: '<div class="resize-new">New</div>' });
 
     const containerAnim = calls.find((c) =>
       c.target.classList.contains("b-xpopup__content-container"),
@@ -2926,8 +2974,8 @@ test("resizeAnimation moves outside close button together with window", () => {
     window.Element.prototype.getBoundingClientRect = originalRect;
     $.fn.css = originalCss;
     $.fn.outerHeight = originalOuterHeight;
-    if ($.xpopup.isOpen()) {
-      $.xpopup.close();
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
     }
   }
 });
@@ -2972,7 +3020,7 @@ test("resizeAnimation ignores ResizeObserver and cancels on window resize", asyn
   };
 
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       content: "#pop-resize-ro",
       headerCaption: "Old",
@@ -2992,13 +3040,13 @@ test("resizeAnimation ignores ResizeObserver and cancels on window resize", asyn
       bottom: hasNewContent() ? 484 : 444,
     });
 
-    $.xpopup.update({ html: '<div class="resize-new">New</div>' });
+    window.XPopup.update({ html: '<div class="resize-new">New</div>' });
     assert.equal(containerCalls().length, 1);
     const animation = containerCalls()[0];
 
     // Побочный пересчёт и ResizeObserver не сбрасывают стили во время анимации
     container.style.width = "777px";
-    $.xpopup.getWindowCtrl()._updateContainerSizes();
+    window.XPopup.getWindowCtrl()._updateContainerSizes();
     assert.equal(container.style.width, "777px");
 
     const observer = resizeObservers[resizeObservers.length - 1];
@@ -3017,21 +3065,21 @@ test("resizeAnimation ignores ResizeObserver and cancels on window resize", asyn
   } finally {
     $.fn.css = originalCss;
     $.fn.outerHeight = originalOuterHeight;
-    if ($.xpopup.isOpen()) {
-      $.xpopup.close();
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
     }
   }
 });
 
 test("closing during opening animation starts from current visual state", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
   const calls = stubAnimations(window, {
     finish: () => new Promise(() => {}),
   });
 
   const originalGetComputedStyle = window.getComputedStyle;
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       content: "<div>Opening</div>",
       headerCaption: "Title",
@@ -3057,7 +3105,7 @@ test("closing during opening animation starts from current visual state", () => 
       return originalGetComputedStyle.call(window, el);
     };
 
-    $.xpopup.close();
+    window.XPopup.close();
 
     const closeAnim = containerAnims()[1];
     assert.ok(closeAnim);
@@ -3069,7 +3117,7 @@ test("closing during opening animation starts from current visual state", () => 
 });
 
 test("resizeAnimation skips image windows", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
   const calls = stubAnimations(window);
 
   const originalRect = window.Element.prototype.getBoundingClientRect;
@@ -3092,14 +3140,14 @@ test("resizeAnimation skips image windows", () => {
   };
 
   try {
-    const id = $.xpopup.open({
+    const id = window.XPopup.open({
       type: "image",
       content: "/first.jpg",
       headerCaption: "First",
       boxAnimation: false,
       bgAnimation: false,
     });
-    let winData = $.xpopup.getWindow(id);
+    let winData = window.XPopup.getWindow(id);
     winData.$img.trigger("error");
     assert.ok(window.document.querySelector(".b-xpopup-image"));
 
@@ -3109,23 +3157,23 @@ test("resizeAnimation skips image windows", () => {
       ).length;
     const before = containerAnimCount();
 
-    $.xpopup.update({ content: "/second.jpg" });
-    winData = $.xpopup.getWindow(id);
+    window.XPopup.update({ content: "/second.jpg" });
+    winData = window.XPopup.getWindow(id);
     updated = true;
     winData.$img.trigger("error");
 
     assert.equal(containerAnimCount(), before);
   } finally {
     window.Element.prototype.getBoundingClientRect = originalRect;
-    if ($.xpopup.isOpen()) {
-      $.xpopup.close();
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
     }
   }
 });
 
 test("getPlatform/getSystemSkin detect platforms and map to system skins", () => {
-  const { window, $ } = createEnv({ scripts: CORE_SCRIPTS });
-  const utils = $.xpopup.getUtils();
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const utils = window.XPopup.getUtils();
 
   const cases = [
     {
@@ -3203,8 +3251,8 @@ test("getPlatform/getSystemSkin detect platforms and map to system skins", () =>
 });
 
 test("darkMode auto resolves system theme and falls back to light without matchMedia", () => {
-  const { window, $ } = createEnv({ scripts: CORE_SCRIPTS });
-  const utils = $.xpopup.getUtils();
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const utils = window.XPopup.getUtils();
 
   delete window.matchMedia;
   assert.equal(utils.prefersDarkMode(), false);
@@ -3234,13 +3282,12 @@ test("darkMode auto resolves system theme and falls back to light without matchM
 test("darkMode: 'auto' updates open window skin live without reloading content", () => {
   const {
     window,
-    $,
   } = createEnv({
     body: `<div id="pop-auto" style="display:none"><input id="auto-input" value="init"></div>`,
   });
   const theme = installThemeMatchMedia(window, false);
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "#pop-auto",
     skin: "vk",
@@ -3275,12 +3322,12 @@ test("darkMode: 'auto' updates open window skin live without reloading content",
   assert.equal(box.classList.contains("b-xpopup_skin_vk-dark"), false);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
 
-  $.xpopup.close();
+  window.XPopup.close();
   assert.equal(theme.listenerCount(), 0, "theme listener is removed on close");
 });
 
 test("skin: 'auto' picks platform skin and falls back to light without matchMedia", () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
   Object.defineProperty(window.navigator, "userAgent", {
     value:
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36",
@@ -3296,7 +3343,7 @@ test("skin: 'auto' picks platform skin and falls back to light without matchMedi
   });
 
   delete window.matchMedia;
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>No matchMedia</div>",
     skin: "auto",
@@ -3309,10 +3356,10 @@ test("skin: 'auto' picks platform skin and falls back to light without matchMedi
   let box = window.document.querySelector(".b-xpopup__box");
   assert.equal(box.classList.contains("b-xpopup_skin_linux-gnome"), true);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
-  $.xpopup.close();
+  window.XPopup.close();
 
   const theme = installThemeMatchMedia(window, true);
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "<div>Dark auto</div>",
     skin: "auto",
@@ -3331,11 +3378,11 @@ test("skin: 'auto' picks platform skin and falls back to light without matchMedi
   assert.equal(box.classList.contains("b-xpopup_skin_linux-gnome-dark"), false);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("theme change updates only darkMode: 'auto' boxes", async () => {
-  const { window, $ } = createEnv();
+  const { window } = createEnv();
   const theme = installThemeMatchMedia(window, false);
   const base = {
     type: "inline",
@@ -3345,21 +3392,21 @@ test("theme change updates only darkMode: 'auto' boxes", async () => {
     resizeAnimation: false,
   };
 
-  $.xpopup.open({
+  window.XPopup.open({
     ...base,
     boxId: 1,
     headerCaption: "Explicit light",
     content: "<div>Explicit light</div>",
     darkMode: false,
   });
-  $.xpopup.open({
+  window.XPopup.open({
     ...base,
     boxId: 2,
     headerCaption: "Auto theme",
     content: "<div>Auto theme</div>",
     darkMode: "auto",
   });
-  $.xpopup.open({
+  window.XPopup.open({
     ...base,
     boxId: 3,
     headerCaption: "Explicit dark",
@@ -3393,17 +3440,17 @@ test("theme change updates only darkMode: 'auto' boxes", async () => {
   assert.equal(autoBox.classList.contains("b-xpopup_skin_vk"), true);
   assert.equal(autoBox.classList.contains("b-xpopup_dark-mode_false"), true);
 
-  $.xpopup.close();
+  window.XPopup.close();
   await wait(20);
   assert.equal(theme.listenerCount(), 0);
 });
 
 test("update({ darkMode: false }) restores light skin after darkMode: true", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="pop-update-dark">Content</div>`,
   });
 
-  const id = $.xpopup.open({
+  const id = window.XPopup.open({
     type: "inline",
     content: "#pop-update-dark",
     skin: "default",
@@ -3416,18 +3463,18 @@ test("update({ darkMode: false }) restores light skin after darkMode: true", () 
   const box = window.document.querySelector(".b-xpopup__box");
   assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), true);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
-  assert.equal($.xpopup.getWindow(id).opts.skin, "default");
+  assert.equal(window.XPopup.getWindow(id).opts.skin, "default");
 
-  $.xpopup.update({ darkMode: false });
+  window.XPopup.update({ darkMode: false });
   assert.equal(box.classList.contains("b-xpopup_skin_default"), true);
   assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), false);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
 
-  $.xpopup.update({ darkMode: true });
+  window.XPopup.update({ darkMode: true });
   assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), true);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("closing one box keeps handlers of other boxes and foreign .xpopup listeners", () => {
@@ -3437,7 +3484,7 @@ test("closing one box keeps handlers of other boxes and foreign .xpopup listener
     foreignResizeCalls++;
   });
 
-  $.xpopup.open({
+  window.XPopup.open({
     boxId: 1,
     type: "inline",
     html: "<div>Box one</div>",
@@ -3445,7 +3492,7 @@ test("closing one box keeps handlers of other boxes and foreign .xpopup listener
     bgAnimation: false,
     resizeAnimation: false,
   });
-  $.xpopup.open({
+  window.XPopup.open({
     boxId: 2,
     type: "inline",
     html: "<div>Box two</div>",
@@ -3454,16 +3501,16 @@ test("closing one box keeps handlers of other boxes and foreign .xpopup listener
     resizeAnimation: false,
   });
 
-  assert.equal($.xpopup.isOpen(), true);
+  assert.equal(window.XPopup.isOpen(), true);
   assert.equal(window.document.querySelectorAll(".b-xpopup__box").length, 2);
 
   // Закрываем только активный второй бокс.
-  $.xpopup.close("box");
+  window.XPopup.close("box");
   assert.equal(window.document.querySelectorAll(".b-xpopup__box").length, 1);
 
   // Esc у оставшегося бокса должен продолжать работать.
   $(window.document).trigger($.Event("keyup", { keyCode: 27 }));
-  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(window.XPopup.isOpen(), false);
 
   // Пользовательская подписка с namespace .xpopup не должна сниматься.
   $(window).trigger("resize");
@@ -3471,18 +3518,18 @@ test("closing one box keeps handlers of other boxes and foreign .xpopup listener
 });
 
 test("closing during inline minLoadingTimeout does not detach source or render", async () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="delayed-inline" style="display:none">Delayed</div>`,
   });
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "inline",
     content: "#delayed-inline",
     minLoadingTimeout: 30,
     boxAnimation: false,
     bgAnimation: false,
   });
-  $.xpopup.close();
+  window.XPopup.close();
 
   await wait(70);
 
@@ -3490,7 +3537,7 @@ test("closing during inline minLoadingTimeout does not detach source or render",
     window.document.querySelector("body > #delayed-inline"),
     "source node should stay in place after canceled delayed fetch",
   );
-  assert.equal($.xpopup.isOpen(), false);
+  assert.equal(window.XPopup.isOpen(), false);
 });
 
 test("stale delayed ajax success does not render a newer loading window", async () => {
@@ -3505,7 +3552,7 @@ test("stale delayed ajax success does not render a newer loading window", async 
     return req;
   };
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "ajax",
     content: "https://example.com/first",
     minLoadingTimeout: 30,
@@ -3513,21 +3560,21 @@ test("stale delayed ajax success does not render a newer loading window", async 
     bgAnimation: false,
   });
   calls[0].opts.success("<div class='ajax-first'>First</div>", "success", calls[0]);
-  $.xpopup.close();
+  window.XPopup.close();
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "ajax",
     content: "https://example.com/second",
     minLoadingTimeout: 150,
     boxAnimation: false,
     bgAnimation: false,
   });
-  const secondWin = $.xpopup.getStorage().getBoxNewWindow();
+  const secondWin = window.XPopup.getStorage().getBoxNewWindow();
 
   await wait(70);
 
   assert.equal(
-    $.xpopup.getStorage().getBox().windowStatus,
+    window.XPopup.getStorage().getBox().windowStatus,
     "loading",
     "newer window should still be loading while its own delay runs",
   );
@@ -3546,14 +3593,14 @@ test("stale delayed ajax success does not render a newer loading window", async 
     "Second",
   );
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("iframe plugin clears the live iframe src instead of a detached clone", () => {
-  const { window, $ } = createEnv();
-  const plugin = $.xpopup.pluginGet("content_type.iframe");
+  const { window } = createEnv();
+  const plugin = window.XPopup.pluginGet("content_type.iframe");
 
-  $.xpopup.open({
+  window.XPopup.open({
     type: "iframe",
     content: "https://example.com/video",
     boxAnimation: false,
@@ -3567,7 +3614,7 @@ test("iframe plugin clears the live iframe src instead of a detached clone", () 
   plugin.onWindowChangeBefore();
   assert.equal(iframe.getAttribute("src"), "//about:blank");
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("image zoom caches geometry, coalesces drag frames and flushes on pointerup", () => {
@@ -3575,7 +3622,7 @@ test("image zoom caches geometry, coalesces drag frames and flushes on pointerup
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const img = window.document.querySelector(".b-xpopup-image__img");
   const layer = img.closest(".b-xpopup-image__anim-layer") || img.parentElement;
 
@@ -3660,7 +3707,7 @@ test("image zoom caches geometry, coalesces drag frames and flushes on pointerup
   );
 
   // Ресайз/refresh сбрасывает кэш геометрии и пересчитывает один раз.
-  $.xpopup.getWindowCtrl()._refreshImageZoom();
+  window.XPopup.getWindowCtrl()._refreshImageZoom();
   assert.equal(rectCalls, 2);
   assert.notEqual(img._xpopupZoomGeometry, firstGeom);
 });
@@ -3670,10 +3717,10 @@ test("zoomed gallery swipe pans image and navigates after reaching horizontal ed
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
-  const winCtrl = $.xpopup.getWindowCtrl();
+  const winCtrl = window.XPopup.getWindowCtrl();
   const layer =
     img.closest(".b-xpopup-image__anim-layer") || img.parentElement;
 
@@ -3724,10 +3771,10 @@ test("gallery horizontal wheel navigates while image is zoomed", async () => {
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
-  const el = $.xpopup.getStorage().getElements();
+  const el = window.XPopup.getStorage().getElements();
   const state = el._galleryScene;
   const img = window.document.querySelector(".b-xpopup-image__img");
-  const winCtrl = $.xpopup.getWindowCtrl();
+  const winCtrl = window.XPopup.getWindowCtrl();
 
   winCtrl._zoomTo(el, img, 2);
   assert.equal(el._zoom.scale, 2);
@@ -3757,7 +3804,7 @@ test("sticky header scroll updates are coalesced into one animation frame", asyn
   };
 
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       html: '<div style="height: 2000px">Tall</div>',
       headerCaption: "Sticky",
@@ -3767,7 +3814,7 @@ test("sticky header scroll updates are coalesced into one animation frame", asyn
       resizeAnimation: false,
     });
 
-    const el = $.xpopup.getStorage().getElements();
+    const el = window.XPopup.getStorage().getElements();
     let scrollTop = 50;
     Object.defineProperty(el.$box[0], "scrollTop", {
       configurable: true,
@@ -3804,8 +3851,8 @@ test("sticky header scroll updates are coalesced into one animation frame", asyn
     assert.equal(paddingReads, 2);
   } finally {
     $.fn.css = originalCss;
-    if ($.xpopup.isOpen()) {
-      $.xpopup.close();
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
     }
   }
 });
@@ -3829,7 +3876,7 @@ test("window resize updates box sizes at most once per frame", async () => {
   };
 
   try {
-    $.xpopup.open({
+    window.XPopup.open({
       type: "inline",
       content: "#pop-coalesce",
       headerCaption: "Old",
@@ -3838,7 +3885,7 @@ test("window resize updates box sizes at most once per frame", async () => {
       resizeAnimation: false,
     });
 
-    const winCtrl = $.xpopup.getWindowCtrl();
+    const winCtrl = window.XPopup.getWindowCtrl();
     const originalUpdate = winCtrl._updateBoxSize;
     let updates = 0;
     winCtrl._updateBoxSize = function () {
@@ -3860,8 +3907,8 @@ test("window resize updates box sizes at most once per frame", async () => {
     }
   } finally {
     $.fn.css = originalCss;
-    if ($.xpopup.isOpen()) {
-      $.xpopup.close();
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
     }
   }
 });
@@ -3870,7 +3917,7 @@ test("large gallery bounds preload cache and ignores stale evicted loads", () =>
   const { window, $ } = createEnv({ body: galleryMarkup(20) });
   const { winData } = openGallery($, window, { preloader: true });
   const meta = winData._gallery;
-  const gallery = $.xpopup.pluginGet("gallery");
+  const gallery = window.XPopup.pluginGet("gallery");
 
   assert.equal(
     meta.preloadTimer,
@@ -3905,12 +3952,12 @@ test("large gallery bounds preload cache and ignores stale evicted loads", () =>
     "текущий кадр защищён от вытеснения",
   );
 
-  $.xpopup.close();
+  window.XPopup.close();
 });
 
 test("manual pluginInvokeAll picks content type from data and passes explicit context", () => {
-  const { $ } = createEnv({ scripts: CORE_SCRIPTS });
-  const api = $.xpopup;
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
   const calls = [];
 
   api.registerPlugin("content_type.demo", {
@@ -3936,8 +3983,8 @@ test("manual pluginInvokeAll picks content type from data and passes explicit co
 });
 
 test("plugin hooks isolate exceptions and nested calls restore outer context", () => {
-  const { $ } = createEnv({ scripts: CORE_SCRIPTS });
-  const api = $.xpopup;
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
   const events = [];
   let outerCtx = null;
   let nestedCtx = null;
@@ -4036,10 +4083,10 @@ test("plugin hooks isolate exceptions and nested calls restore outer context", (
 });
 
 test("open() passes mutable options to onWindowSettingsAlter handlers", () => {
-  const { window, $ } = createEnv({
+  const { window } = createEnv({
     body: `<div id="hook-option-content" style="display:none">Content</div>`,
   });
-  const api = $.xpopup;
+  const api = window.XPopup;
   let seen = 0;
 
   api.registerPlugin("custom.hook_option_writer", {

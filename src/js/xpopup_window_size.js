@@ -1,11 +1,12 @@
 (function ($) {
-  const mixins = ($.xpopup._windowCtrlMixins =
-    $.xpopup._windowCtrlMixins || {});
+  const xpopupApi = globalThis.XPopup;
+  const mixins = (xpopupApi._windowCtrlMixins =
+    xpopupApi._windowCtrlMixins || {});
 
   /**
    * Private module vars
    */
-  const xpopupUtils = $.xpopup.getUtils();
+  const xpopupUtils = xpopupApi.getUtils();
   const $window = $(window);
 
   // Анимация изменения размеров окна (update/цепочки/смена опций)
@@ -102,7 +103,7 @@
 
   // Эти хелперы нужны и анимациям открытия/закрытия бокса в
   // xpopup_window_ctrl.js, поэтому публикуем их во внутреннем namespace.
-  $.xpopup._windowCtrlAnim = {
+  xpopupApi._windowCtrlAnim = {
     prefersReducedMotion: _prefersReducedMotion,
     cancelWaapi: _cancelWaapi,
     startWaapi: _startWaapi,

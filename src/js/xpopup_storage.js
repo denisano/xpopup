@@ -1,5 +1,5 @@
 (function ($) {
-  const xpopupApi = $.xpopup;
+  const xpopupApi = globalThis.XPopup;
 
   /** Сравнивает id, допуская числовое и строковое представление одного значения. */
   function _isSameId(a, b) {
@@ -358,5 +358,5 @@
   }
 
   // Сохраняем класс во внутреннем реестре xpopup (без глобальной переменной).
-  $.xpopup._XpopupStorage = XpopupStorage;
+  xpopupApi._XpopupStorage = XpopupStorage;
 })(jQuery);

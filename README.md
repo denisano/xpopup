@@ -19,7 +19,7 @@
 - **Кнопка «Назад»** — возврат к родительскому окну
 - **Независимые боксы** — несколько параллельных боксов с разными скинами
 - **Модальные цепочки** — нельзя закрыть кликом на фон
-- **Программное управление** — `open()` возвращает id окна, `update()` обновляет контент и опции текущего окна или по id, `getCurrentWindow()`/`getWindow()`/`getWindows()`, `close()`, `back()`, `isOpen()`
+- **Программное управление** — API доступен как глобальный `XPopup` (`window.XPopup`), алиас `$.xpopup` — deprecated; `open()` возвращает id окна, `update()` обновляет контент и опции текущего окна или по id, `getCurrentWindow()`/`getWindow()`/`getWindows()`, `close()`, `back()`, `isOpen()`
 
 ### 🎨 Скины и темы
 - **11 светлых скинов**: default, vk, strong, lite, ios, material3, ya, gos, windows, linux-gnome, macos
@@ -109,12 +109,12 @@
 
 ```javascript
 // Открыть изображение
-$.xpopup.open({
+XPopup.open({
     content: '/path/to/image.jpg'
 });
 
 // Открыть изображение с зумом 3× по клику (по умолчанию 2×, запуск — 'click')
-$.xpopup.open({
+XPopup.open({
     type: 'image',
     content: '/path/to/image.jpg',
     imageZoomScale: 3,        // кратность зума; false — отключить
@@ -122,7 +122,7 @@ $.xpopup.open({
 });
 
 // Открыть скрытый HTML
-$.xpopup.open({
+XPopup.open({
     type: 'inline',
     headerCaption: 'Заголовок окна',
     content: '#my-hidden-content'
@@ -130,7 +130,7 @@ $.xpopup.open({
 
 // Системный скин под платформу и тема по системной настройке
 // (живое переключение при смене темы в ОС)
-$.xpopup.open({
+XPopup.open({
     type: 'inline',
     headerCaption: 'Системное окно',
     content: '#my-hidden-content',
@@ -139,18 +139,29 @@ $.xpopup.open({
 });
 
 // Открыть окно с собственным id и получить обновлённые данные окна
-const id = $.xpopup.open({
+const id = XPopup.open({
     id: 'product-window',
     type: 'inline',
     headerCaption: 'Товар',
     content: '#product-content'
 });
-$.xpopup.update({ headerCaption: 'Товар — обновлено' });
-$.xpopup.update({ html: '<div>Новый контент</div>' }, id);
+XPopup.update({ headerCaption: 'Товар — обновлено' });
+XPopup.update({ html: '<div>Новый контент</div>' }, id);
 
 // Закрыть
-$.xpopup.close();
+XPopup.close();
 ```
+
+### Доступ к API
+
+После загрузки скриптов API доступен как глобальный объект `XPopup` (свойство `window.XPopup` / `globalThis.XPopup`):
+
+```javascript
+XPopup.open({ ... });
+XPopup.close();
+```
+
+Старый алиас `$.xpopup` оставлен для обратной совместимости как **deprecated**: при первом обращении он один раз выводит предупреждение в консоль и возвращает тот же объект `XPopup`. jQuery-плагин `$(el).xpopup()` и `$.fn.xbox()` остаются доступны.
 
 ## 📖 Документация
 

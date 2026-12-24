@@ -1,14 +1,14 @@
 (function ($) {
-  const xpopupApi = $.xpopup;
-  const mixins = ($.xpopup._windowCtrlMixins =
-    $.xpopup._windowCtrlMixins || {});
+  const xpopupApi = globalThis.XPopup;
+  const mixins = (xpopupApi._windowCtrlMixins =
+    xpopupApi._windowCtrlMixins || {});
 
   // Общие WAAPI-хелперы определены в xpopup_window_size.js.
   const {
     prefersReducedMotion: _prefersReducedMotion,
     cancelWaapi: _cancelWaapi,
     startWaapi: _startWaapi,
-  } = $.xpopup._windowCtrlAnim;
+  } = xpopupApi._windowCtrlAnim;
 
   function _hasOwn(obj, key) {
     return Object.prototype.hasOwnProperty.call(obj, key);
@@ -201,7 +201,7 @@
         const win = this;
         animation.finished.then(
           function () {
-            if ($.xpopup.getStorage().getElements() !== el) return;
+            if (xpopupApi.getStorage().getElements() !== el) return;
             win._refreshImageZoom();
           },
           function () {

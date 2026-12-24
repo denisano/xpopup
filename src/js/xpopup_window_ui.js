@@ -1,7 +1,7 @@
 (function ($) {
-  const xpopupApi = $.xpopup;
-  const mixins = ($.xpopup._windowCtrlMixins =
-    $.xpopup._windowCtrlMixins || {});
+  const xpopupApi = globalThis.XPopup;
+  const mixins = (xpopupApi._windowCtrlMixins =
+    xpopupApi._windowCtrlMixins || {});
 
   // Mixin контроллера окна: построение шапки и подвала.
   // Методы подключаются к XpopupWindowCtrl.prototype в xpopup_window_ctrl.js.
@@ -457,10 +457,10 @@
         $box: el.$box,
         request: null,
         updateAction(patch) {
-          return $.xpopup.updateHeaderAction(actionRef, patch, winData.id);
+          return xpopupApi.updateHeaderAction(actionRef, patch, winData.id);
         },
         updateActions(actions) {
-          return $.xpopup.updateHeaderActions(actions, winData.id);
+          return xpopupApi.updateHeaderActions(actions, winData.id);
         },
         setBusy(busy) {
           win._setHeaderActionBusy(winData, action, index, !!busy, $link);
