@@ -1465,7 +1465,7 @@ test("mobile side inset styles are defined for compact windows", () => {
   assert.match(css, /\.b-xpopup__box\.b-xpopup_mobile-inset\s*\{/);
 });
 
-test("compact mobile windows keep side insets unless they fill the screen height", () => {
+test("compact windows keep side insets when they reach viewport edges unless full-height", () => {
   const cases = [
     {
       name: "compact mobile window",
@@ -1508,12 +1508,30 @@ test("compact mobile windows keep side insets unless they fill the screen height
       expectWidth: "390px",
     },
     {
-      name: "narrow desktop window",
+      name: "narrow desktop window that touches viewport edges",
       mobile: false,
       opts: { responsive: false },
       height: 200,
+      expectInset: true,
+      expectWidth: "374px",
+    },
+    {
+      name: "desktop window narrower than viewport keeps natural margins",
+      mobile: false,
+      opts: { responsive: false, width: 300 },
+      height: 200,
       expectInset: false,
-      expectWidth: "390px",
+      expectWidth: "300px",
+    },
+    {
+      name: "compact desktop window at 676px viewport",
+      mobile: false,
+      viewportWidth: 676,
+      viewportHeight: 844,
+      opts: { responsive: false, width: 700 },
+      height: 520,
+      expectInset: true,
+      expectWidth: "660px",
     },
   ];
 
@@ -1522,8 +1540,9 @@ test("compact mobile windows keep side insets unless they fill the screen height
       body: `<div id="mobile-popup-content" style="display:none">Content</div>`,
     });
 
-    window.innerWidth = 390;
-    window.innerHeight = 844;
+    const viewportWidth = item.viewportWidth || 390;
+    window.innerWidth = viewportWidth;
+    window.innerHeight = item.viewportHeight || 844;
     if (item.mobile) {
       Object.defineProperty(window.navigator, "userAgent", {
         value:

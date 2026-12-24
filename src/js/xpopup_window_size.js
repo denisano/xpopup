@@ -447,8 +447,7 @@
         winData.opts.sizeMode !== "strict" &&
         isPhone
       );
-      const canUseMobileInset = !!(
-        isPhone &&
+      const canUseSideInset = !!(
         !isResponsive &&
         winData.opts.sizeMode !== "screen"
       );
@@ -612,14 +611,15 @@
       const newHeaderHeight = el.$headerContainer.outerHeight() + "px";
       const newWindowHeight = containerOuterHeight + "px";
 
-      // На смартфоне компактные окна (высота меньше экрана) не должны
-      // прилипать к боковым краям. Полноэкранные и высокие окна остаются
-      // edge-to-edge. Ширину нужно пересчитать уже с учётом padding бокса,
-      // поэтому делаем один повторный проход после первичного замера.
+      // Компактные окна (высота меньше экрана), которые упираются в боковые
+      // края viewport, не должны прилипать к ним. Полноэкранные и высокие
+      // окна остаются edge-to-edge. Ширину нужно пересчитать уже с учётом
+      // padding бокса, поэтому делаем один повторный проход после замера.
       if (
-        canUseMobileInset &&
+        canUseSideInset &&
         !isMobileInsetRetry &&
-        containerOuterHeight < winHeight
+        containerOuterHeight < winHeight &&
+        containerWidth + 0.5 >= winWidth
       ) {
         el.$box.addClass("b-xpopup_mobile-inset");
         if (fromFrame) {
