@@ -549,6 +549,7 @@
               .attr("aria-expanded", "false")
               .next(".b-xpopup__header-actions-items")
               .hide();
+            el.$box.removeClass("b-xpopup_has-header-actions-open");
           }
         }
 
@@ -1975,6 +1976,12 @@
       }
 
       const $newActions = el.$box.find(".b-xpopup__header-actions");
+      // Пока меню открыто, снимаем overflow:hidden у контейнера окна,
+      // иначе скины обрезают выпадающее меню по нижней границе окна.
+      el.$box.toggleClass(
+        "b-xpopup_has-header-actions-open",
+        !!(actionsWasOpen && $newActions.length),
+      );
       if ($newActions.length) {
         const $newToggler = $newActions.find(
           ".b-xpopup__header-actions-toggler",

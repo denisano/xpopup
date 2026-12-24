@@ -746,6 +746,13 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   display: none;
 }
 
+/* Пока меню действий открыто, контейнер окна не должен обрезать его по
+   overflow: hidden (скины ставят его для скруглений/тени). Меню может
+   выходить за нижнюю или боковую границу окна, оставаясь в пределах экрана. */
+.b-xpopup__box.b-xpopup_has-header-actions-open .b-xpopup__content-container {
+  overflow: visible !important;
+}
+
 /* Выпадающий список действий.
    Внешний блок держит фон, тень и стрелку, а внутренний список
    прокручивается при ограничении высоты (overflow на внешнем обрезал бы

@@ -2070,6 +2070,10 @@ test("headerActions keeps positioning after update and box scroll", async () => 
       ),
       "true",
     );
+    assert.equal(
+      box.classList.contains("b-xpopup_has-header-actions-open"),
+      true,
+    );
     assert.equal(menu.classList.contains("_above"), false);
     assert.equal(menu.style.top, "45px");
     assert.equal(menu.style.left, "-166px");
@@ -2078,6 +2082,48 @@ test("headerActions keeps positioning after update and box scroll", async () => 
     window.Element.prototype.getBoundingClientRect = originalRect;
     if (window.XPopup.isOpen()) window.XPopup.close();
   }
+});
+
+test("headerActions releases container overflow only while menu is open", () => {
+  const { window, $ } = createEnv();
+  window.XPopup.open({
+    type: "inline",
+    content: "<div>Body</div>",
+    headerCaption: "Меню",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [
+      {
+        id: "action",
+        title: "Пункт",
+        url: "#action",
+        action(ctx) {
+          ctx.closeMenu();
+          return false;
+        },
+      },
+    ],
+  });
+
+  const doc = window.document;
+  const box = doc.querySelector(".b-xpopup__box");
+  const toggler = box.querySelector(".b-xpopup__header-actions-toggler");
+  const link = box.querySelector(".b-xpopup__header-action-link");
+  const isOpen = () =>
+    box.classList.contains("b-xpopup_has-header-actions-open");
+
+  assert.equal(isOpen(), false);
+  $(toggler).trigger("click");
+  assert.equal(isOpen(), true);
+  $(toggler).trigger("click");
+  assert.equal(isOpen(), false);
+  $(toggler).trigger("click");
+  assert.equal(isOpen(), true);
+  $(link).trigger("click");
+  assert.equal(isOpen(), false);
+  assert.equal(toggler.getAttribute("aria-expanded"), "false");
+  window.XPopup.close();
 });
 
 test("Space activates role=button links while Enter stays native", () => {

@@ -253,6 +253,9 @@
               const willOpen = $tog.attr("aria-expanded") !== "true";
               $menu.toggle(willOpen);
               $tog.attr("aria-expanded", willOpen ? "true" : "false");
+              $tog
+                .closest(".b-xpopup__box")
+                .toggleClass("b-xpopup_has-header-actions-open", willOpen);
               if (willOpen) {
                 win._positionHeaderActions();
               }
@@ -600,6 +603,9 @@
             $menu
               .prev(".b-xpopup__header-actions-toggler")
               .attr("aria-expanded", "false");
+            $menu
+              .closest(".b-xpopup__box")
+              .removeClass("b-xpopup_has-header-actions-open");
           }
         },
       };
