@@ -537,16 +537,18 @@
       });
 
       el.$boxAndBg.on("click" + $.xpopup.EVENT_NS, function (e) {
-        // Закрываем меню действий в шапке при клике вне его
-        if (!$(e.target).closest(".b-xpopup__header-actions-toggler").length) {
-          const $openActions = el.$box.find(
-            ".b-xpopup__header-actions-items:visible",
+        // Закрываем меню действий в шапке при клике вне его.
+        // Клики внутри меню не закрывают его: пункт может обновить
+        // свой текст/состояние после AJAX-запроса.
+        if (!$(e.target).closest(".b-xpopup__header-actions").length) {
+          const $openTogglers = el.$box.find(
+            ".b-xpopup__header-actions-toggler[aria-expanded='true']",
           );
-          if ($openActions.length) {
-            $openActions.hide();
-            el.$box
-              .find(".b-xpopup__header-actions-toggler")
-              .attr("aria-expanded", "false");
+          if ($openTogglers.length) {
+            $openTogglers
+              .attr("aria-expanded", "false")
+              .next(".b-xpopup__header-actions-items")
+              .hide();
           }
         }
 
@@ -1926,6 +1928,39 @@
         el.$boxHtmlContainer.removeClass("b-html-xpopup_scrollable");
       }
 
+      // Запоминаем состояние меню действий в шапке: если оно было открыто
+      // (например, пункт обновляет себя после AJAX), после перестройки шапки
+      // оставляем его открытым и возвращаем фокус на тот же пункт.
+      const $oldActions = el.$box.find(".b-xpopup__header-actions");
+      const oldToggler = $oldActions
+        .find(".b-xpopup__header-actions-toggler")
+        .get(0);
+      const actionsWasOpen =
+        !!oldToggler &&
+        oldToggler.getAttribute("aria-expanded") === "true";
+      let actionsFocus = null;
+      const activeEl = document.activeElement;
+      if (
+        $oldActions.length &&
+        activeEl &&
+        $oldActions[0].contains(activeEl)
+      ) {
+        if (activeEl === oldToggler) {
+          actionsFocus = { type: "toggler" };
+        } else {
+          const $activeLink = $(activeEl).closest(
+            ".b-xpopup__header-action-link",
+          );
+          if ($activeLink.length) {
+            actionsFocus = {
+              type: "action",
+              id: $activeLink.attr("data-xpopup-header-action-id"),
+              index: $activeLink.attr("data-xpopup-header-action-index"),
+            };
+          }
+        }
+      }
+
       const hasHeader = win._buildHeader(el.$headerContainer);
       if (hasHeader) {
         el.$box.addClass("b-xpopup_has-header_true");
@@ -1933,6 +1968,54 @@
       } else {
         el.$box.addClass("b-xpopup_has-header_false");
         el.$box.removeClass("b-xpopup_has-header_true");
+      }
+
+      const $newActions = el.$box.find(".b-xpopup__header-actions");
+      if ($newActions.length) {
+        const $newToggler = $newActions.find(
+          ".b-xpopup__header-actions-toggler",
+        );
+        if (actionsWasOpen) {
+          $newToggler.attr("aria-expanded", "true");
+          $newActions.find(".b-xpopup__header-actions-items").show();
+        }
+        if (actionsFocus) {
+          if (actionsFocus.type === "toggler") {
+            _focusWithoutScroll($newToggler.get(0));
+          } else if (actionsFocus.type === "action") {
+            let $target = null;
+            if (
+              actionsFocus.id !== undefined &&
+              actionsFocus.id !== null
+            ) {
+              $target = $newActions
+                .find(".b-xpopup__header-action-link")
+                .filter(function () {
+                  return (
+                    $(this).attr("data-xpopup-header-action-id") ===
+                    actionsFocus.id
+                  );
+                })
+                .first();
+            }
+            if (
+              (!$target || !$target.length) &&
+              actionsFocus.index !== undefined &&
+              actionsFocus.index !== null
+            ) {
+              $target = $newActions
+                .find(
+                  ".b-xpopup__header-action-link[data-xpopup-header-action-index='" +
+                    actionsFocus.index +
+                    "']",
+                )
+                .first();
+            }
+            if ($target && $target.length) {
+              _focusWithoutScroll($target.get(0));
+            }
+          }
+        }
       }
 
       const hasFooter = win._buildFooter(el.$footerContainer);
@@ -2371,6 +2454,12 @@
       // Кнопка ЗАКРЫТИЯ в футере (b-xpopup-action_type_close) — разрешаем
       if ($target.closest(".b-xpopup-action_type_close").length) {
         return true;
+      }
+
+      // Меню действий в шапке (включая кнопку-переключатель и пункты) —
+      // клики по нему не должны закрывать окно из-за closeOnBgClick.
+      if ($target.closest(".b-xpopup__header-actions").length) {
+        return false;
       }
 
       // Остальные xpopup-действия (открыть, назад) — не закрываем

@@ -1359,6 +1359,315 @@ test("dialog exposes ARIA role, name and keyboard-operable controls", () => {
   assert.equal($.xpopup.isOpen(), false);
 });
 
+test("headerActions call action callbacks and respect disabled state", () => {
+  const { window, $ } = createEnv();
+  let actionCalls = 0;
+  let disabledCalls = 0;
+  let lastCtx = null;
+  let lastEvent = null;
+  let lastThis = null;
+
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Body</div>",
+    headerCaption: "Actions",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [
+      {
+        id: "save",
+        title: "Сохранить",
+        url: "#save",
+        action(ctx, e) {
+          actionCalls++;
+          lastCtx = ctx;
+          lastEvent = e;
+          lastThis = this;
+          return false;
+        },
+      },
+      {
+        id: "disabled",
+        title: "Недоступно",
+        url: "#disabled",
+        disabled: true,
+        action() {
+          disabledCalls++;
+        },
+      },
+    ],
+  });
+
+  const doc = window.document;
+  const box = doc.querySelector(".b-xpopup__box");
+  $(box).find(".b-xpopup__header-actions-toggler").trigger("click");
+  const links = box.querySelectorAll(".b-xpopup__header-action-link");
+  assert.equal(links.length, 2);
+  assert.equal(links[0].getAttribute("role"), "button");
+  assert.equal(links[1].getAttribute("aria-disabled"), "true");
+  assert.ok(links[1].classList.contains("_disabled"));
+
+  const event = $.Event("click");
+  $(links[0]).trigger(event);
+  assert.equal(actionCalls, 1);
+  assert.equal(lastThis, links[0]);
+  assert.equal(event.isDefaultPrevented(), true);
+  assert.equal(lastEvent.type, "click");
+  assert.equal(lastCtx.actionId, "save");
+  assert.equal(lastCtx.actionIndex, 0);
+  assert.equal(lastCtx.windowId, $.xpopup.getCurrentWindow().id);
+  assert.equal(lastCtx.$menu.length, 1);
+  assert.equal(typeof lastCtx.updateAction, "function");
+  assert.equal(typeof lastCtx.updateActions, "function");
+
+  const disabledEvent = $.Event("click");
+  $(links[1]).trigger(disabledEvent);
+  assert.equal(disabledCalls, 0);
+  assert.equal(disabledEvent.isDefaultPrevented(), true);
+
+  // Простые ссылки без action не блокируют переход
+  $.xpopup.update({ headerActions: [{ title: "Site", url: "https://example.com/" }] });
+  const plainLink = doc.querySelector(".b-xpopup__header-action-link");
+  const plainEvent = $.Event("click");
+  $(plainLink).trigger(plainEvent);
+  assert.equal(plainEvent.isDefaultPrevented(), false);
+  $.xpopup.close();
+});
+
+test("headerActions ajax shows busy state and updates item after success", () => {
+  const { window, $ } = createEnv();
+  const requests = [];
+  $.ajax = (settings) => {
+    requests.push(settings);
+    return { abort() {} };
+  };
+
+  const events = [];
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Body</div>",
+    headerCaption: "Модерация",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [
+      {
+        id: "block",
+        title: "Заблокировать",
+        iconClass: "fas fa-ban",
+        url: "/api/block.php",
+        ajax: {
+          method: "POST",
+          data: { userId: 5 },
+        },
+        onSuccess(response, status, xhr, ctx) {
+          events.push(["success", response, status]);
+          ctx.updateAction({
+            title: response.title,
+            url: response.nextUrl,
+            ajax: false,
+            action() {
+              events.push(["next"]);
+              return false;
+            },
+          });
+        },
+        onComplete(xhr, status, ctx) {
+          events.push(["complete", status, ctx.actionId]);
+        },
+      },
+    ],
+  });
+
+  const doc = window.document;
+  const box = doc.querySelector(".b-xpopup__box");
+  const toggler = box.querySelector(".b-xpopup__header-actions-toggler");
+  $(toggler).trigger("click");
+  assert.equal(toggler.getAttribute("aria-expanded"), "true");
+  assert.equal(toggler.getAttribute("aria-controls"), "xpopup-header-actions-items-" + $.xpopup.getCurrentWindow().id);
+
+  let link = box.querySelector(".b-xpopup__header-action-link");
+  link.focus();
+  $(link).trigger("click");
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "/api/block.php");
+  assert.equal(requests[0].method, "POST");
+  assert.equal(requests[0].type, "POST");
+  assert.deepEqual(requests[0].data, { userId: 5 });
+  assert.equal(link.classList.contains("_loading"), true);
+  assert.equal(link.getAttribute("aria-busy"), "true");
+
+  // Повторный клик во время запроса не запускает второй запрос
+  $(link).trigger("click");
+  assert.equal(requests.length, 1);
+
+  requests[0].success({ title: "Разблокировать", nextUrl: "/api/unblock.php" }, "success", {});
+  requests[0].complete({}, "success");
+  assert.deepEqual(events, [
+    ["success", { title: "Разблокировать", nextUrl: "/api/unblock.php" }, "success"],
+    ["complete", "success", "block"],
+  ]);
+
+  link = box.querySelector(".b-xpopup__header-action-link");
+  assert.equal(link.textContent.trim(), "Разблокировать");
+  assert.equal(link.classList.contains("_loading"), false);
+  assert.equal(link.getAttribute("aria-busy"), null);
+  assert.equal(link.getAttribute("href"), "/api/unblock.php");
+  // Меню остаётся открытым, фокус возвращается на обновлённый пункт
+  assert.equal(toggler.getAttribute("aria-expanded"), "true");
+  assert.equal(box.querySelector(".b-xpopup__header-actions-items").style.display, "");
+  assert.equal(doc.activeElement, link);
+
+  $(link).trigger("click");
+  assert.deepEqual(events[events.length - 1], ["next"]);
+  $.xpopup.close();
+});
+
+test("headerActions ajax handles errors and programmatic updates", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="p1" style="display:none">Parent</div><div id="p2" style="display:none">Child</div>`,
+  });
+  const requests = [];
+  $.ajax = (settings) => {
+    requests.push(settings);
+    return { abort() {} };
+  };
+
+  let errors = 0;
+  const parentId = $.xpopup.open({
+    id: "parent-with-actions",
+    type: "inline",
+    content: "#p1",
+    headerCaption: "Parent",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [
+      { id: "load", title: "Загрузить", url: "/api/load.php" },
+      { id: "later", title: "Позже", url: "#later" },
+    ],
+  });
+  const childId = $.xpopup.open({
+    type: "inline",
+    content: "#p2",
+    headerCaption: "Child",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [{ id: "child-action", title: "Действие", url: "#" }],
+  });
+  assert.notEqual(parentId, childId);
+
+  // Программно добавляем ajax-пункт в фоновое окно по id
+  $.xpopup.updateHeaderAction(
+    "load",
+    {
+      ajax: true,
+      onError(xhr, status, error, ctx) {
+        errors++;
+        ctx.updateAction({ title: "Ошибка" });
+      },
+    },
+    parentId,
+  );
+  const parentWin = $.xpopup.getWindow(parentId);
+  assert.equal(parentWin.opts.headerActions[0].title, "Загрузить");
+  assert.equal(parentWin.opts.headerActions[0].ajax, true);
+
+  // Патч-функция и удаление пункта
+  $.xpopup.updateHeaderAction(
+    "later",
+    (item) => ({ title: item.title + "!" }),
+    parentId,
+  );
+  assert.equal($.xpopup.getWindow(parentId).opts.headerActions[1].title, "Позже!");
+  $.xpopup.updateHeaderAction(1, () => null, parentId);
+  assert.equal($.xpopup.getWindow(parentId).opts.headerActions.length, 1);
+
+  // Возвращаемся в родительское окно и проверяем рендер
+  $.xpopup.back();
+  assert.equal($.xpopup.getCurrentWindow().id, parentId);
+  const box = window.document.querySelector(".b-xpopup__box");
+  let link = box.querySelector(".b-xpopup__header-action-link");
+  assert.equal(link.getAttribute("href"), "/api/load.php");
+  assert.equal(link.getAttribute("role"), "button");
+
+  $(link).trigger("click");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].type, "GET");
+  requests[0].error({ status: 500 }, "error", "Server error");
+  assert.equal(errors, 1);
+  link = box.querySelector(".b-xpopup__header-action-link");
+  assert.equal(link.textContent.trim(), "Ошибка");
+  assert.equal(link.classList.contains("_loading"), false);
+  assert.equal(link.getAttribute("aria-busy"), null);
+
+  // Замена всего массива действий и скрытие меню через null
+  $.xpopup.updateHeaderActions(
+    [{ id: "only", title: "Только один", url: "#only" }],
+    parentId,
+  );
+  assert.equal(
+    box.querySelectorAll(".b-xpopup__header-action-link").length,
+    1,
+  );
+  assert.equal(
+    box.querySelector(".b-xpopup__header-action-link").textContent.trim(),
+    "Только один",
+  );
+  $.xpopup.updateHeaderActions(null, parentId);
+  assert.equal(box.querySelector(".b-xpopup__header-actions"), null);
+  assert.equal(
+    $.xpopup.updateHeaderAction("missing", { title: "x" }, parentId),
+    null,
+  );
+  $.xpopup.close();
+});
+
+test("headerActions toggler and action links work from keyboard", () => {
+  const { window, $ } = createEnv();
+  const calls = [];
+  $.xpopup.open({
+    type: "inline",
+    content: "<div>Body</div>",
+    headerCaption: "Keys",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [
+      {
+        id: "k",
+        title: "Кнопка",
+        url: "javascript:void(0);",
+        action() {
+          calls.push("click");
+          return false;
+        },
+      },
+    ],
+  });
+
+  const doc = window.document;
+  const box = doc.querySelector(".b-xpopup__box");
+  const toggler = box.querySelector(".b-xpopup__header-actions-toggler");
+  const space = $.Event("keydown", { keyCode: 32 });
+  $(toggler).trigger(space);
+  assert.equal(space.isDefaultPrevented(), true);
+  assert.equal(toggler.getAttribute("aria-expanded"), "true");
+
+  const link = box.querySelector(".b-xpopup__header-action-link");
+  assert.equal(link.getAttribute("role"), "button");
+  assert.equal(link.getAttribute("tabindex"), null);
+  // Space активирует ссылку с role=button
+  const linkSpace = $.Event("keydown", { keyCode: 32 });
+  $(link).trigger(linkSpace);
+  assert.equal(linkSpace.isDefaultPrevented(), true);
+  assert.deepEqual(calls, ["click"]);
+  $.xpopup.close();
+});
+
 test("Space activates role=button links while Enter stays native", () => {
   const { window, $ } = createEnv();
   $.xpopup.open({

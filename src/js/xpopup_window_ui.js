@@ -7,6 +7,7 @@
   // Методы подключаются к XpopupWindowCtrl.prototype в xpopup_window_ctrl.js.
   mixins.window_ui = {
     _buildHeader($headerContainer, calcMode) {
+      const win = this;
       const st = this.getStorage();
       const winData = st.getCurrentWindow();
       const el = st.getElements();
@@ -31,7 +32,6 @@
         let headerCaption = null;
         let headerIcon = "";
         let headerBack = "";
-        let headerActions = "";
         let headerClasses = "b-xpopup__header";
 
         if (caption) {
@@ -93,91 +93,179 @@
             headerClasses += " b-xpopup__header_has-back";
           }
 
+          let $headerActions = null;
           if (
             !calcMode &&
             !winData.opts.headerActionsHide &&
-            winData.opts.headerActions
+            winData.opts.headerActions &&
+            (!Array.isArray(winData.opts.headerActions) ||
+              winData.opts.headerActions.length > 0)
           ) {
             const iconTitle = xpopupApi.t("Label__Actions", null, winData);
 
-            headerActions =
-              "<div class='b-xpopup__header-actions'><div class='b-xpopup__header-actions-toggler' role='button' tabindex='0' aria-haspopup='true' aria-expanded='false' aria-label='" +
-              xpopupApi.escapeHtml(iconTitle) +
-              "'><span class='b-xpopup-ico b-xpopup-ico_actions'></span><span class='b-xpopup__header-actions-toggler-text'>" +
-              iconTitle +
-              "</span></div>";
-            headerActions += "<ul class='b-xpopup__header-actions-items'>";
+            $headerActions = $("<div class='b-xpopup__header-actions'></div>");
 
-            winData.opts.headerActions.forEach(function (action, index) {
-              action.type = action.type || "link";
-              if (action.type === "separator") {
-                headerActions +=
-                  "<li class='b-xpopup__header-actions-divider' role='separator' />";
-              } else if (action.type === "header") {
-                headerActions +=
-                  "<li class='b-xpopup__header-actions-header'>" +
-                  action.title +
-                  "</li>";
-              } else {
-                action.attributes = action.attributes || {};
-                action.attributes.class = action.attributes.class || "";
-                action.attributes.class =
-                  "b-xpopup__header-action-link " + action.attributes.class;
+            const $toggler = $(
+              "<div class='b-xpopup__header-actions-toggler' role='button' tabindex='0' aria-haspopup='true' aria-expanded='false'></div>",
+            )
+              .attr("aria-label", iconTitle)
+              .attr(
+                "aria-controls",
+                "xpopup-header-actions-items-" + winData.id,
+              )
+              .append(
+                "<span class='b-xpopup-ico b-xpopup-ico_actions'></span>",
+              )
+              .append(
+                $(
+                  "<span class='b-xpopup__header-actions-toggler-text'></span>",
+                ).text(iconTitle),
+              );
 
-                let icon = "";
-                if (action.iconClass) {
-                  icon = "<i class='" + action.iconClass + "' ></i> ";
+            const $items = $(
+              "<ul class='b-xpopup__header-actions-items'></ul>",
+            ).attr("id", "xpopup-header-actions-items-" + winData.id);
+
+            if (Array.isArray(winData.opts.headerActions)) {
+              winData.opts.headerActions.forEach(function (action, index) {
+                if (!action || typeof action !== "object") return;
+
+                const actionType = action.type || "link";
+                if (actionType === "separator") {
+                  $items.append(
+                    "<li class='b-xpopup__header-actions-divider' role='separator'></li>",
+                  );
+                  return;
                 }
-                let hint = "";
+                if (actionType === "header") {
+                  $items.append(
+                    $(
+                      "<li class='b-xpopup__header-actions-header'></li>",
+                    ).text(action.title === undefined ? "" : action.title),
+                  );
+                  return;
+                }
+
+                const $li = $("<li class='b-xpopup__header-action'></li>");
+                const $link = $("<a></a>").addClass(
+                  "b-xpopup__header-action-link",
+                );
+
+                $link.attr("data-xpopup-header-action-index", index);
+                if (
+                  action.id !== undefined &&
+                  action.id !== null &&
+                  action.id !== ""
+                ) {
+                  $link.attr("data-xpopup-header-action-id", action.id);
+                }
+
+                const actionClasses = [];
+                if (action.classes) {
+                  actionClasses.push(action.classes);
+                }
+                const attributes = action.attributes || {};
+                Object.keys(attributes).forEach(function (key) {
+                  if (key === "class") {
+                    if (attributes[key]) {
+                      actionClasses.push(attributes[key]);
+                    }
+                    return;
+                  }
+                  if (
+                    attributes[key] !== undefined &&
+                    attributes[key] !== null
+                  ) {
+                    $link.attr(key, attributes[key]);
+                  }
+                });
+                if (actionClasses.length) {
+                  $link.addClass(actionClasses.join(" "));
+                }
+
+                const iconClass = action.iconClass || action.icon;
+                let $icon = null;
+                if (iconClass) {
+                  $icon = $("<i></i>").addClass(iconClass);
+                }
+                let $hint = null;
                 if (action.hint) {
-                  hint =
-                    "<span class='b-xpopup-ico b-xpopup-ico_question __hint-icon' title='" +
-                    action.hint +
-                    "' ></span>";
+                  $hint = $(
+                    "<span class='b-xpopup-ico b-xpopup-ico_question __hint-icon'></span>",
+                  ).attr("title", action.hint);
                 }
-                if (icon || hint) {
-                  action.attributes.class += " _has-icons";
+                if ($icon || $hint) {
+                  $link.addClass("_has-icons");
                 }
 
-                let attrs = "";
-                Object.keys(action.attributes).forEach((key) => {
-                  attrs += " " + key + "='" + action.attributes[key] + "' ";
+                const hasAction = typeof action.action === "function";
+                const hasAjax = win._isHeaderActionAjax(action);
+                const href =
+                  action.url ||
+                  action.href ||
+                  (hasAction || hasAjax ? "javascript:void(0);" : "#");
+                $link.attr("href", href);
+                if (hasAction || hasAjax) {
+                  $link.attr("role", "button");
+                }
+                if (action.disabled === true) {
+                  $link.addClass("_disabled").attr("aria-disabled", "true");
+                }
+                if (win._isHeaderActionBusy(winData, action, index)) {
+                  $link.addClass("_loading").attr("aria-busy", "true");
+                }
+
+                if ($icon) {
+                  $link.append($icon);
+                  $link.append(document.createTextNode(" "));
+                }
+                $link.append(
+                  document.createTextNode(
+                    action.title === undefined ? "" : String(action.title),
+                  ),
+                );
+                if ($hint) {
+                  $link.append($hint);
+                }
+
+                $link.on("click", function (e) {
+                  return win._handleHeaderActionClick(
+                    winData,
+                    action,
+                    index,
+                    $link,
+                    e,
+                  );
                 });
 
-                headerActions += "<li class='b-xpopup__header-action'>";
-                headerActions += "<a href='" + action.url + "' " + attrs;
-                headerActions += " >";
-                headerActions += icon + action.title + hint;
-                headerActions += "</a>";
-                headerActions += "</li>";
-              }
+                $li.append($link);
+                $items.append($li);
+              });
+            }
+
+            $toggler.on("click", function (e) {
+              e.stopPropagation();
+              const $tog = $(this);
+              const $list = $tog.next(".b-xpopup__header-actions-items");
+              const willOpen = $tog.attr("aria-expanded") !== "true";
+              $list.toggle(willOpen);
+              $tog.attr("aria-expanded", willOpen ? "true" : "false");
             });
-            headerActions += "</ul>";
-            headerActions += "</div>";
+
+            $headerActions.append($toggler).append($items);
             headerClasses += " b-xpopup__header_has-actions";
           }
 
-          const $header = $(
-            "<div class='" +
-              headerClasses +
-              "'>" +
-              headerBack +
-              headerIcon +
-              headerCaption +
-              headerActions +
-              "</div>",
-          ).prependTo($headerContainer);
+          const $header = $("<div></div>")
+            .addClass(headerClasses)
+            .append(headerBack)
+            .append(headerIcon)
+            .append(headerCaption);
+          if ($headerActions) {
+            $header.append($headerActions);
+          }
+          $header.prependTo($headerContainer);
           if (!calcMode) {
-            $header
-              .find(".b-xpopup__header-actions-toggler")
-              .on("click", function () {
-                const $items = $(this).next(
-                  ".b-xpopup__header-actions-items",
-                );
-                const willOpen = $(this).attr("aria-expanded") !== "true";
-                $items.toggle(willOpen);
-                $(this).attr("aria-expanded", willOpen ? "true" : "false");
-              });
             el.$header = $header;
           }
           hasHeader = true;
@@ -269,6 +357,231 @@
       }
 
       return hasHeader;
+    },
+
+    _headerActionKey(action, index) {
+      if (
+        action &&
+        action.id !== undefined &&
+        action.id !== null &&
+        action.id !== ""
+      ) {
+        return "id:" + action.id;
+      }
+      return "index:" + index;
+    },
+
+    _isHeaderActionBusy(winData, action, index) {
+      return !!(
+        winData &&
+        winData._headerActionsBusy &&
+        winData._headerActionsBusy[this._headerActionKey(action, index)]
+      );
+    },
+
+    _setHeaderActionBusy(winData, action, index, busy, $link) {
+      if (!winData) return;
+      const key = this._headerActionKey(action, index);
+      if (!winData._headerActionsBusy) {
+        winData._headerActionsBusy = {};
+      }
+      if (busy) {
+        winData._headerActionsBusy[key] = true;
+      } else {
+        delete winData._headerActionsBusy[key];
+      }
+      if ($link && $link.length) {
+        $link.toggleClass("_loading", !!busy);
+        if (busy) {
+          $link.attr("aria-busy", "true");
+        } else {
+          $link.removeAttr("aria-busy");
+        }
+      }
+    },
+
+    _isHeaderActionAjax(action) {
+      return !!(action && (action.ajax || action.type === "ajax"));
+    },
+
+    _buildHeaderActionAjaxSettings(action) {
+      const settings = {};
+      if (action.ajax && typeof action.ajax === "object") {
+        Object.assign(settings, action.ajax);
+      }
+      [
+        "method",
+        "data",
+        "dataType",
+        "headers",
+        "contentType",
+        "processData",
+        "cache",
+        "timeout",
+        "traditional",
+      ].forEach(function (key) {
+        if (action[key] !== undefined && settings[key] === undefined) {
+          settings[key] = action[key];
+        }
+      });
+      if (!settings.url && action.url) {
+        settings.url = action.url;
+      }
+      if (!settings.type && !settings.method) {
+        settings.type = "GET";
+      } else if (settings.method && !settings.type) {
+        settings.type = settings.method;
+      }
+      return settings;
+    },
+
+    _buildHeaderActionContext(winData, action, index, $link, event) {
+      const win = this;
+      const el = this.getStorage().getElements();
+      const key = this._headerActionKey(action, index);
+      const actionRef =
+        action.id !== undefined && action.id !== null && action.id !== ""
+          ? action.id
+          : index;
+      return {
+        action: action,
+        actionId: action.id,
+        actionIndex: index,
+        actionKey: key,
+        windowId: winData.id,
+        winData: winData,
+        event: event,
+        $link: $link,
+        $item: $link.closest(".b-xpopup__header-action"),
+        $menu: $link.closest(".b-xpopup__header-actions-items"),
+        $box: el.$box,
+        request: null,
+        updateAction(patch) {
+          return $.xpopup.updateHeaderAction(actionRef, patch, winData.id);
+        },
+        updateActions(actions) {
+          return $.xpopup.updateHeaderActions(actions, winData.id);
+        },
+        setBusy(busy) {
+          win._setHeaderActionBusy(winData, action, index, !!busy, $link);
+        },
+        closeMenu() {
+          const $menu = $link.closest(".b-xpopup__header-actions-items");
+          if ($menu.length) {
+            $menu.hide();
+            $menu
+              .prev(".b-xpopup__header-actions-toggler")
+              .attr("aria-expanded", "false");
+          }
+        },
+      };
+    },
+
+    _handleHeaderActionClick(winData, action, index, $link, e) {
+      if (!action) return;
+      if (action.disabled === true) {
+        e.preventDefault();
+        return false;
+      }
+      if (this._isHeaderActionBusy(winData, action, index)) {
+        e.preventDefault();
+        return false;
+      }
+
+      const ctx = this._buildHeaderActionContext(
+        winData,
+        action,
+        index,
+        $link,
+        e,
+      );
+
+      if (typeof action.action === "function") {
+        const result = action.action.call($link[0], ctx, e);
+        if (result === false) {
+          e.preventDefault();
+          return false;
+        }
+      }
+
+      if (this._isHeaderActionAjax(action)) {
+        e.preventDefault();
+        this._sendHeaderActionAjax(winData, action, index, $link, ctx);
+        return false;
+      }
+
+      const href = $link.attr("href");
+      if (!href || /^javascript:/i.test(href) || href === "#") {
+        e.preventDefault();
+      }
+      return true;
+    },
+
+    _sendHeaderActionAjax(winData, action, index, $link, ctx) {
+      const settings = this._buildHeaderActionAjaxSettings(action);
+      if (!settings.url) {
+        if (xpopupApi.isDebug()) {
+          console.warn(
+            "XPopup headerActions: ajax request requires url",
+            action,
+          );
+        }
+        return null;
+      }
+
+      const win = this;
+      const userSuccess = settings.success;
+      const userError = settings.error;
+      const userComplete = settings.complete;
+      let settled = false;
+
+      const finish = function () {
+        if (settled) return;
+        settled = true;
+        win._setHeaderActionBusy(winData, action, index, false, $link);
+      };
+
+      settings.success = function (response, textStatus, xhr) {
+        finish();
+        if (typeof userSuccess === "function") {
+          userSuccess.apply(this, arguments);
+        }
+        if (typeof action.onSuccess === "function") {
+          action.onSuccess(response, textStatus, xhr, ctx);
+        }
+      };
+      settings.error = function (xhr, textStatus, errorThrown) {
+        finish();
+        if (typeof userError === "function") {
+          userError.apply(this, arguments);
+        }
+        if (typeof action.onError === "function") {
+          action.onError(xhr, textStatus, errorThrown, ctx);
+        }
+      };
+      settings.complete = function (xhr, textStatus) {
+        finish();
+        if (typeof userComplete === "function") {
+          userComplete.apply(this, arguments);
+        }
+        if (typeof action.onComplete === "function") {
+          action.onComplete(xhr, textStatus, ctx);
+        }
+      };
+
+      this._setHeaderActionBusy(winData, action, index, true, $link);
+      try {
+        ctx.request = $.ajax(settings);
+      } catch (err) {
+        finish();
+        if (xpopupApi.isDebug()) {
+          console.warn("XPopup headerActions: ajax request failed", err);
+        }
+        if (typeof action.onError === "function") {
+          action.onError(null, "error", err, ctx);
+        }
+      }
+      return ctx.request;
     },
 
     _buildFooter(appendTo) {

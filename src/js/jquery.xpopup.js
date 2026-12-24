@@ -777,6 +777,125 @@
     }
 
     /**
+     * Заменяет массив действий в шапке текущего окна или окна по id.
+     * Обёртка над update({ headerActions }); если меню действий было открыто,
+     * оно остаётся открытым, а фокус сохраняется на пункте.
+     *
+     * @param {Array|null} actions новый массив действий (или null/[] чтобы убрать меню)
+     * @param {string|number} [windowId] id окна; по умолчанию текущее окно
+     * @param {string|number} [boxId] необязательный boxId
+     * @returns {object|null} обновлённые данные окна или null
+     */
+    updateHeaderActions(actions, windowId, boxId) {
+      if (!Array.isArray(actions) && actions !== null) {
+        if (this.isDebug()) {
+          console.warn(
+            "XPopup.updateHeaderActions(): actions must be an array or null",
+          );
+        }
+        return null;
+      }
+      return this.update({ headerActions: actions }, windowId, boxId);
+    }
+
+    /**
+     * Обновляет один пункт меню действий в шапке (по id пункта или индексу).
+     * Патч — объект с новыми полями или функция (item, index) => изменения.
+     * Функция может вернуть null, чтобы удалить пункт из меню.
+     *
+     * @param {string|number} idOrIndex id пункта (поле id) или его индекс в массиве
+     * @param {object|function} patch новые поля пункта или функция-патч
+     * @param {string|number} [windowId] id окна; по умолчанию текущее окно
+     * @param {string|number} [boxId] необязательный boxId
+     * @returns {object|null} обновлённые данные окна или null
+     */
+    updateHeaderAction(idOrIndex, patch, windowId, boxId) {
+      if (
+        !patch ||
+        (typeof patch !== "object" && typeof patch !== "function")
+      ) {
+        if (this.isDebug()) {
+          console.warn(
+            "XPopup.updateHeaderAction(): patch must be an object or function",
+          );
+        }
+        return null;
+      }
+
+      const st = this.getStorage();
+      let winData = null;
+      if (windowId !== null && windowId !== undefined && windowId !== "") {
+        const found = st.findWindow(windowId, boxId);
+        winData = found ? found.winData : null;
+      } else {
+        winData = st.getCurrentWindow();
+      }
+      if (!winData || !winData.opts) {
+        if (this.isDebug()) {
+          console.warn("XPopup.updateHeaderAction(): window not found");
+        }
+        return null;
+      }
+
+      const actions = Array.isArray(winData.opts.headerActions)
+        ? winData.opts.headerActions.slice()
+        : [];
+      let index = -1;
+
+      if (idOrIndex !== undefined && idOrIndex !== null && idOrIndex !== "") {
+        index = actions.findIndex(function (item) {
+          return (
+            item &&
+            item.id !== undefined &&
+            item.id !== null &&
+            String(item.id) === String(idOrIndex)
+          );
+        });
+        if (index === -1) {
+          const numericIndex =
+            typeof idOrIndex === "number"
+              ? idOrIndex
+              : /^\d+$/.test(String(idOrIndex).trim())
+                ? Number(idOrIndex)
+                : NaN;
+          if (
+            Number.isInteger(numericIndex) &&
+            numericIndex >= 0 &&
+            numericIndex < actions.length
+          ) {
+            index = numericIndex;
+          }
+        }
+      }
+
+      if (index === -1) {
+        if (this.isDebug()) {
+          console.warn(
+            "XPopup.updateHeaderAction(): action not found:",
+            idOrIndex,
+          );
+        }
+        return null;
+      }
+
+      const current = actions[index] || {};
+      let changes = null;
+      if (typeof patch === "function") {
+        changes = patch({ ...current }, index);
+      } else {
+        changes = patch;
+      }
+
+      if (changes === null) {
+        actions.splice(index, 1);
+      } else if (changes && typeof changes === "object") {
+        actions[index] = { ...current, ...changes };
+      }
+
+      return this.update({ headerActions: actions }, windowId, boxId);
+    }
+
+    /**
      * Возвращает данные текущего активного окна или null.
      */
     getCurrentWindow(boxId) {
