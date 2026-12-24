@@ -861,9 +861,9 @@
           // ,windowData.autoDetectedOptions
           ...windowData.opts,
           ...windowData.passedOptions,
+          ...windowData.triggerOptions,
           ...windowData.ajaxResponseOptions,
           ...windowData.contentOptions,
-          ...windowData.triggerOptions,
           ...windowData.overrideOptions,
         };
       } else {

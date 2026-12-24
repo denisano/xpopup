@@ -1262,6 +1262,114 @@ test("autorun closes popup when navigating back past xpopup hash", async () => {
   window.close();
 });
 
+test("autorun delegates data actions inside AJAX-loaded content", async () => {
+  const { window, $ } = createEnv({
+    body: `
+      <a id="open-ajax" href="data/ajax.php" data-xpopup-open
+         data-xpopup-type="ajax" data-xpopup-header-caption="AJAX"
+         data-xpopup-box-animation="false" data-xpopup-bg-animation="false"
+         data-xpopup-resize-animation="false">Open AJAX</a>
+      <div id="nested-inline" style="display:none">
+        <div class="b-xpopup-data-container"
+             data-xpopup-header-caption="Nested inline">
+          <button id="nested-back" type="button" data-xpopup-back>Back</button>
+          <button id="nested-close" type="button" data-xpopup-close>Close</button>
+        </div>
+      </div>
+    `,
+    scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
+  });
+
+  const calls = [];
+  $.ajax = (opts) => {
+    const req = {
+      opts,
+      abort() {},
+    };
+    calls.push(req);
+    return req;
+  };
+
+  $("#open-ajax").trigger("click");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].opts.url, "data/ajax.php");
+
+  calls[0].opts.success(
+    `<div class="b-xpopup-data-container"
+          data-xpopup-header-subcaption="Loaded"
+          data-xpopup-header-actions='[{"title":"Site","url":"https://example.com/"}]'>
+       <a id="ajax-open-inline" href="#nested-inline" data-xpopup-open
+          data-xpopup-header-caption="Nested inline">Open inline</a>
+       <button id="ajax-close" type="button" data-xpopup-close>Close</button>
+     </div>`,
+    "success",
+    calls[0],
+  );
+  await wait(30);
+
+  const $ajaxContent = $(".b-xpopup__content");
+  assert.ok($ajaxContent.find("#ajax-open-inline").length);
+  assert.equal(
+    $.xpopup.getCurrentWindow().opts.headerSubcaption,
+    "Loaded",
+  );
+  assert.ok($(".b-xpopup__header-actions-toggler").length);
+
+  // Действие внутри AJAX-контента открывает вложенное inline-окно
+  $ajaxContent.find("#ajax-open-inline").trigger("click");
+  await wait(30);
+  assert.equal($.xpopup.getStorage().getBox().windows.length, 2);
+  assert.equal($.xpopup.getCurrentWindow().opts.headerCaption, "Nested inline");
+
+  // data-xpopup-back возвращает к AJAX-окну (его контент загружается заново)
+  $("#nested-back").trigger("click");
+  await wait(20);
+  assert.equal(calls.length, 2);
+  calls[1].opts.success(
+    `<div class="b-xpopup-data-container">
+       <button id="ajax-close" type="button" data-xpopup-close>Close</button>
+     </div>`,
+    "success",
+    calls[1],
+  );
+  await wait(30);
+  assert.equal($.xpopup.getCurrentWindow().opts.headerCaption, "AJAX");
+
+  // data-xpopup-close в AJAX-контенте закрывает окно
+  $(".b-xpopup__content #ajax-close").trigger("click");
+  await wait(30);
+  assert.equal($.xpopup.isOpen(), false);
+  window.close();
+});
+
+test("data container options override trigger data attributes", async () => {
+  const { window, $ } = createEnv({
+    body: `
+      <a id="open-with-content-options" href="#content-options" data-xpopup-open
+         data-xpopup-skin="vk" data-xpopup-header-caption="Trigger caption"
+         data-xpopup-box-animation="false" data-xpopup-bg-animation="false"
+         data-xpopup-resize-animation="false">Open</a>
+      <div id="content-options" style="display:none">
+        <div class="b-xpopup-data-container"
+             data-xpopup-skin="strong"
+             data-xpopup-header-caption="Content caption">
+          <p>Body</p>
+        </div>
+      </div>
+    `,
+    scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
+  });
+
+  $("#open-with-content-options").trigger("click");
+  await wait(30);
+
+  const winData = $.xpopup.getCurrentWindow();
+  assert.equal(winData.opts.skin, "strong");
+  assert.equal(winData.opts.headerCaption, "Content caption");
+  $.xpopup.close();
+  window.close();
+});
+
 test("focus moves into popup and returns to trigger on close", () => {
   const { window, $ } = createEnv({
     body: '<button id="focus-trigger">Open</button>',
