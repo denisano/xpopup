@@ -78,6 +78,7 @@
 
 <!-- XPopup -->
 <link rel="stylesheet" href="xpopup/src/css/xpopup.css">
+<link rel="stylesheet" href="xpopup/src/css/xpopup-icons.css">
 <link rel="stylesheet" href="xpopup/src/css/xpopup-skins.css">
 
 <!-- Порядок важен: jquery.xpopup.js должен загружаться первым,
@@ -191,6 +192,7 @@ xpopup/
 ├── src/
 │   ├── css/
 │   │   ├── xpopup.css          # Основные стили
+│   │   ├── xpopup-icons.css    # Встроенные SVG-иконки
 │   │   └── xpopup-skins.css    # Скины и темы
 │   └── js/
 │       ├── jquery.xpopup.js    # Ядро, API, события (загружать первым)

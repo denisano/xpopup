@@ -34,6 +34,10 @@ mkdir -p dist/js dist/css
 cat banner.txt dist/js/jquery.xpopup.min.js > dist/js/jquery.xpopup.min.js.tmp
 mv -f dist/js/jquery.xpopup.min.js.tmp dist/js/jquery.xpopup.min.js
 
-cat src/css/xpopup.css src/css/xpopup-skins.css | "$CLEANCSS" > dist/css/xpopup.min.css.tmp
+"$CLEANCSS" src/css/xpopup-icons.css > dist/css/xpopup-icons.min.css.tmp
+cat banner.txt dist/css/xpopup-icons.min.css.tmp > dist/css/xpopup-icons.min.css
+rm -f dist/css/xpopup-icons.min.css.tmp
+
+cat src/css/xpopup.css src/css/xpopup-icons.css src/css/xpopup-skins.css | "$CLEANCSS" > dist/css/xpopup.min.css.tmp
 cat banner.txt dist/css/xpopup.min.css.tmp > dist/css/xpopup.min.css
 rm -f dist/css/xpopup.min.css.tmp

@@ -2282,7 +2282,7 @@ test("focus-visible styles are defined for dialog controls", () => {
 
 test("built-in icon set includes common action icons", () => {
   const css = fs.readFileSync(
-    path.join(ROOT, "src", "css", "xpopup.css"),
+    path.join(ROOT, "src", "css", "xpopup-icons.css"),
     "utf8",
   );
   assert.match(css, /mask-image:\s*var\(--xpopup-ico-svg\)/);
