@@ -1591,6 +1591,63 @@ test("headerActions call action callbacks and respect disabled state", () => {
   window.XPopup.close();
 });
 
+test("headerActions aligns titles when only some items have icons", () => {
+  const { window } = createEnv();
+  window.XPopup.open({
+    type: "inline",
+    content: "<div>Body</div>",
+    headerCaption: "Иконки",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    headerActions: [
+      {
+        id: "with-icon",
+        title: "С иконкой",
+        iconClass: "b-xpopup-ico b-xpopup-ico_check",
+        url: "#a",
+      },
+      { id: "without-icon", title: "Без иконки", url: "#b" },
+    ],
+  });
+
+  const doc = window.document;
+  let box = doc.querySelector(".b-xpopup__box");
+  let list = box.querySelector(".b-xpopup__header-actions-list");
+  let links = box.querySelectorAll(".b-xpopup__header-action-link");
+  assert.equal(list.classList.contains("_has-icons"), true);
+  assert.equal(links.length, 2);
+  assert.equal(
+    links[0].querySelector(".b-xpopup__header-action-icon .b-xpopup-ico_check")
+      .tagName,
+    "I",
+  );
+  assert.equal(
+    links[1].querySelector(".b-xpopup__header-action-icon").children.length,
+    0,
+  );
+  assert.equal(
+    links[1].querySelector(".b-xpopup__header-action-title").textContent,
+    "Без иконки",
+  );
+  assert.equal(
+    links[0].querySelector(".b-xpopup__header-action-title").textContent,
+    "С иконкой",
+  );
+
+  // Если ни у одного пункта нет иконки, колонка не резервируется.
+  window.XPopup.update({
+    headerActions: [
+      { title: "Первый", url: "#1" },
+      { title: "Второй", url: "#2" },
+    ],
+  });
+  box = doc.querySelector(".b-xpopup__box");
+  list = box.querySelector(".b-xpopup__header-actions-list");
+  assert.equal(list.classList.contains("_has-icons"), false);
+  window.XPopup.close();
+});
+
 test("headerActions ajax shows busy state and updates item after success", () => {
   const { window, $ } = createEnv();
   const requests = [];
@@ -2221,6 +2278,66 @@ test("focus-visible styles are defined for dialog controls", () => {
   assert.match(css, /\.b-xpopup__close:focus-visible/);
   assert.match(css, /\.b-xpopup__arrow:focus-visible/);
   assert.match(css, /\.b-xpopup__header-actions-toggler:focus-visible/);
+});
+
+test("built-in icon set includes common action icons", () => {
+  const css = fs.readFileSync(
+    path.join(ROOT, "src", "css", "xpopup.css"),
+    "utf8",
+  );
+  assert.match(css, /mask-image:\s*var\(--xpopup-ico-svg\)/);
+  const icons = [
+    "close",
+    "back",
+    "actions",
+    "question",
+    "arrow-left",
+    "arrow-right",
+    "arrow-up",
+    "arrow-down",
+    "check",
+    "circle",
+    "dot",
+    "info",
+    "warning",
+    "error",
+    "plus",
+    "minus",
+    "trash",
+    "refresh",
+    "search",
+    "edit",
+    "copy",
+    "download",
+    "upload",
+    "share",
+    "link",
+    "eye",
+    "lock",
+    "unlock",
+    "message",
+    "mail",
+    "user",
+    "users",
+    "heart",
+    "star",
+    "settings",
+    "bell",
+    "calendar",
+    "folder",
+    "file",
+  ];
+  icons.forEach((name) => {
+    assert.match(
+      css,
+      new RegExp(
+        "\\.b-xpopup-ico_" +
+          name.replace("-", "\\-") +
+          "\\s*\\{[^}]*--xpopup-ico-svg:",
+      ),
+      "missing icon: " + name,
+    );
+  });
 });
 
 test("mobile side inset styles are defined for compact windows", () => {

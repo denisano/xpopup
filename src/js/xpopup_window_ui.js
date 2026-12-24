@@ -128,6 +128,7 @@
             const $list = $(
               "<ul class='b-xpopup__header-actions-list'></ul>",
             ).appendTo($items);
+            let hasLeadingIcons = false;
 
             if (Array.isArray(winData.opts.headerActions)) {
               winData.opts.headerActions.forEach(function (action, index) {
@@ -190,6 +191,7 @@
                 let $icon = null;
                 if (iconClass) {
                   $icon = $("<i></i>").addClass(iconClass);
+                  hasLeadingIcons = true;
                 }
                 let $hint = null;
                 if (action.hint) {
@@ -218,12 +220,18 @@
                   $link.addClass("_loading").attr("aria-busy", "true");
                 }
 
+                // Слот иконки есть у всех пунктов: если в меню есть хотя бы один
+                // пункт с иконкой, колонка резервируется для всех, чтобы подписи
+                // выравнивались (пункты без иконки получают пустой слот).
+                const $iconSlot = $(
+                  "<span class='b-xpopup__header-action-icon' aria-hidden='true'></span>",
+                );
                 if ($icon) {
-                  $link.append($icon);
-                  $link.append(document.createTextNode(" "));
+                  $iconSlot.append($icon);
                 }
+                $link.append($iconSlot);
                 $link.append(
-                  document.createTextNode(
+                  $("<span class='b-xpopup__header-action-title'></span>").text(
                     action.title === undefined ? "" : String(action.title),
                   ),
                 );
@@ -244,6 +252,9 @@
                 $li.append($link);
                 $list.append($li);
               });
+            }
+            if (hasLeadingIcons) {
+              $list.addClass("_has-icons");
             }
 
             $toggler.on("click", function (e) {

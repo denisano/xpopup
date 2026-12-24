@@ -836,7 +836,11 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 .b-xpopup__header-action-link {
   border-top: #fff solid 1px;
   border-bottom: #fff solid 1px;
-  display: block;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  position: relative;
   padding: 6px 12px;
   text-decoration: none !important;
   text-transform: none !important;
@@ -866,10 +870,9 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 .b-xpopup__header-action-link._loading::after {
   content: "";
   display: inline-block;
+  flex: 0 0 auto;
   width: 12px;
   height: 12px;
-  margin-left: 8px;
-  vertical-align: -2px;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
@@ -887,30 +890,51 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 }
 .b-xpopup__header-action-link i {
   font-style: normal;
-}
-.b-xpopup__header-action-link .b-ico {
-  margin-right: 15px;
-  opacity: 0.7;
+  line-height: 1;
 }
 
-/* Действие с иконками */
-.b-xpopup__header-action-link._has-icons {
-  display: flex;
+/* Колонка иконки резервируется для всех пунктов меню, если хотя бы
+   у одного пункта есть иконка: иначе подписи съезжают «лесенкой». */
+.b-xpopup__header-action-icon {
+  display: none;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 10px;
-  position: relative;
+  justify-content: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  color: var(--global-text-muted, #777);
+  font-size: 16px;
+  line-height: 1;
+}
+.b-xpopup__header-actions-list._has-icons .b-xpopup__header-action-icon {
+  display: inline-flex;
+}
+.b-xpopup__header-action-icon .b-xpopup-ico {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  color: currentColor;
+}
+.b-xpopup__header-action-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.b-xpopup__header-action-link .b-xpopup-ico {
+  background-color: currentColor;
+}
+.b-xpopup__header-action-link .__hint-icon {
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  font-size: 15px;
+  margin-left: auto;
+  color: var(--global-text-muted, #777);
+  opacity: 0.8;
 }
 .b-xpopup__header-action-link._has-icons .b-ico {
   color: var(--global-text-muted, #777);
   font-size: var(--global-font-size-small, small);
-}
-.b-xpopup__header-action-link._has-icons .__icon {
-  width: 15px;
-}
-.b-xpopup__header-action-link._has-icons .__hint-icon {
-  width: 15px;
-  margin-left: auto;
 }
 
 /* Разделитель и заголовок в меню */
@@ -1325,7 +1349,9 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 
 /* ============================================================
    СИСТЕМА ИКОНОК XPOPUP (через CSS mask + CSS-переменные для цвета)
-   Цвет управляется CSS-переменными, которые переопределяются в скинах
+   Цвет управляется CSS-переменными, которые переопределяются в скинах.
+   Каждая иконка задаёт SVG через --xpopup-ico-svg; по умолчанию цвет
+   наследуется через currentColor.
    ============================================================ */
 .b-xpopup-ico {
   display: inline-block;
@@ -1337,88 +1363,171 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   flex-shrink: 0;
 
   /* Маска */
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
   -webkit-mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-image: var(--xpopup-ico-svg);
+  mask-image: var(--xpopup-ico-svg);
 
   /* Цвет через CSS-переменную, с fallback на currentColor */
   background-color: currentColor;
 }
 
-/* Иконка закрытия (крестик) */
+/* --- Базовые иконки интерфейса --- */
 .b-xpopup-ico_close {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 5l10 10M15 5L5 15' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 5l10 10M15 5L5 15' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 5l10 10M15 5L5 15' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_close_color, currentColor);
 }
-
-/* Иконка закрытия outside — через переменную */
 .b-xpopup__close_type_outside .b-xpopup-ico_close {
   background-color: var(--xpopup__ico_close_color_outside, #fff);
 }
-
-/* Иконка назад (стрелка влево) */
 .b-xpopup-ico_back {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M12 4l-6 6 6 6' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M12 4l-6 6 6 6' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M12 4l-6 6 6 6' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_back_color, currentColor);
 }
-
-/* Иконка меню действий (три точки) */
 .b-xpopup-ico_actions {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='4' r='1.5' fill='white'/%3E%3Ccircle cx='10' cy='10' r='1.5' fill='white'/%3E%3Ccircle cx='10' cy='16' r='1.5' fill='white'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='4' r='1.5' fill='white'/%3E%3Ccircle cx='10' cy='10' r='1.5' fill='white'/%3E%3Ccircle cx='10' cy='16' r='1.5' fill='white'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='4' r='1.5' fill='white'/%3E%3Ccircle cx='10' cy='10' r='1.5' fill='white'/%3E%3Ccircle cx='10' cy='16' r='1.5' fill='white'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_actions_color, currentColor);
 }
-
-/* Иконка вопроса (подсказка) */
 .b-xpopup-ico_question {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' stroke='white' stroke-width='2' fill='none'/%3E%3Cpath d='M8 8a2 2 0 114 0c0 2-2 3-2 3v1' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='10' cy='14' r='0.5' fill='white'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' stroke='white' stroke-width='2' fill='none'/%3E%3Cpath d='M8 8a2 2 0 114 0c0 2-2 3-2 3v1' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='10' cy='14' r='0.5' fill='white'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' stroke='white' stroke-width='2' fill='none'/%3E%3Cpath d='M8 8a2 2 0 114 0c0 2-2 3-2 3v1' stroke='white' stroke-width='2' fill='none'/%3E%3Ccircle cx='10' cy='14' r='0.5' fill='white'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_question_color, currentColor);
 }
 
-/* ============================================================
-   ИКОНКИ ГАЛЕРЕИ (стрелки влево/вправо)
-   ============================================================ */
-
-/* Стрелка влево (контур) */
+/* --- Стрелки --- */
 .b-xpopup-ico_arrow-left {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M12 4L6 10L12 16' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M12 4L6 10L12 16' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M12 4L6 10L12 16' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_arrow_left_color, currentColor);
   position: relative;
   right: 3px;
 }
-
-/* Стрелка вправо (контур) */
 .b-xpopup-ico_arrow-right {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M8 4L14 10L8 16' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M8 4L14 10L8 16' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M8 4L14 10L8 16' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_arrow_right_color, currentColor);
   position: relative;
   left: 3px;
 }
-
-/* Стрелка влево (закрашенная) - опционально */
 .b-xpopup-ico_arrow-left-filled {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M13 3L5 10L13 17V3Z' fill='white'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M13 3L5 10L13 17V3Z' fill='white'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M13 3L5 10L13 17V3Z' fill='white'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_arrow_left_color, currentColor);
   position: relative;
   right: 3px;
 }
-
-/* Стрелка вправо (закрашенная) - опционально */
 .b-xpopup-ico_arrow-right-filled {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7 3L15 10L7 17V3Z' fill='white'/%3E%3C/svg%3E");
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7 3L15 10L7 17V3Z' fill='white'/%3E%3C/svg%3E");
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7 3L15 10L7 17V3Z' fill='white'/%3E%3C/svg%3E");
   background-color: var(--xpopup__ico_arrow_right_color, currentColor);
   position: relative;
   left: 3px;
+}
+.b-xpopup-ico_arrow-up {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 12l5-5 5 5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_arrow-down {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 8l5 5 5-5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* --- Отметки и состояния --- */
+.b-xpopup-ico_check {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10.5l4 4 8-9' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_circle {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='7' stroke='white' stroke-width='1.8' fill='none'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_dot {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='3.5' fill='white'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_info {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M10 9v5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='10' cy='6.2' r='1' fill='white'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_warning {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 3l8 14H2L10 3z' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M10 8v4' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='10' cy='14.5' r='1' fill='white'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_error {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='8' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M7 7l6 6M13 7l-6 6' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_plus {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 4v12M4 10h12' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_minus {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10h12' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* --- Действия --- */
+.b-xpopup-ico_trash {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10M9 9v5M11 9v5' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_refresh {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M16 10a6 6 0 1 1-1.8-4.3' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3Cpath d='M16 4v4h-4' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_search {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='9' cy='9' r='5.5' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M13 13l4 4' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_edit {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 16l1-4L14 3l3 3L8 15l-4 1z' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M12.5 4.5l3 3' stroke='white' stroke-width='1.8'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_copy {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='7' y='7' width='10' height='10' rx='1.5' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M5 13H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_download {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 3v10M6 9l4 4 4-4M4 17h12' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_upload {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 13V3M6 7l4-4 4 4M4 17h12' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_share {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='5' cy='10' r='2' fill='white'/%3E%3Ccircle cx='14.5' cy='5' r='2' fill='white'/%3E%3Ccircle cx='14.5' cy='15' r='2' fill='white'/%3E%3Cpath d='M6.8 9l5.8-3M6.8 11l5.8 3' stroke='white' stroke-width='1.8'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_link {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M8.5 11.5l3-3M7 9l-2 2a3 3 0 1 0 4.2 4.2l2-2M13 11l2-2a3 3 0 0 0-4.2-4.2l-2 2' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_eye {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3Ccircle cx='10' cy='10' r='2.5' stroke='white' stroke-width='1.8' fill='none'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_lock {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='4' y='9' width='12' height='8' rx='1.5' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M7 9V6.5a3 3 0 0 1 6 0V9' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_unlock {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='4' y='9' width='12' height='8' rx='1.5' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M7 9V6.5a3 3 0 0 1 5.8-1' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* --- Общение и профиль --- */
+.b-xpopup-ico_message {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 5.5A1.5 1.5 0 0 1 4.5 4h11A1.5 1.5 0 0 1 17 5.5v7a1.5 1.5 0 0 1-1.5 1.5H9l-4 3v-3h-.5A1.5 1.5 0 0 1 3 12.5z' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_mail {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='3' y='5' width='14' height='10' rx='1.5' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M3.5 6l6.5 5 6.5-5' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_user {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='7' r='3.2' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M4 17c0-3 2.7-5 6-5s6 2 6 5' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_users {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8' cy='8' r='2.8' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M2.5 17c.3-2.7 2.5-4.5 5.5-4.5s5.2 1.8 5.5 4.5' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='14.5' cy='8.5' r='2.2' stroke='white' stroke-width='1.6' fill='none'/%3E%3Cpath d='M14 12.5c1.9.2 3.2 1.5 3.5 3.5' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_heart {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 17.5l-1.1-1C4.2 12.4 1.5 9.9 1.5 6.8A4.4 4.4 0 0 1 10 4.4a4.4 4.4 0 0 1 8.5 2.4c0 3.1-2.7 5.6-7.4 9.7z' fill='white'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_star {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2.5l2.3 4.7 5.2.8-3.8 3.7.9 5.2L10 14.4 5.4 16.9l.9-5.2L2.5 8l5.2-.8z' stroke='white' stroke-width='1.6' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_settings {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='2.6' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M15.7 4.3l-1.4 1.4M5.7 14.3l-1.4 1.4' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* --- Объекты и прочее --- */
+.b-xpopup-ico_bell {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 14h10l-1.2-2V8.5a3.8 3.8 0 0 0-7.6 0V12L5 14z' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M8.5 16a1.5 1.5 0 0 0 3 0' stroke='white' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_calendar {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='3' y='5' width='14' height='12' rx='1.5' stroke='white' stroke-width='1.8' fill='none'/%3E%3Cpath d='M3 9h14M7 3v4M13 3v4' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_folder {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 6a1.5 1.5 0 0 1 1.5-1.5h4L10 6h5.5A1.5 1.5 0 0 1 17 7.5v7A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5z' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.b-xpopup-ico_file {
+  --xpopup-ico-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6 3h5l4 4v10H6z' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M11 3v4h4' stroke='white' stroke-width='1.8' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* ============================================================
