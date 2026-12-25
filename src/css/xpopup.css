@@ -616,9 +616,6 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 .b-xpopup__close_type_inside .b-xpopup-ico {
   font-size: 22px;
 }
-.b-xpopup__close_type_inside:active {
-  top: 1px;
-}
 
 /* ============================================================
    5.2 OUTSIDE — адаптивная кнопка закрытия
@@ -1148,6 +1145,13 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   transition: opacity 0.2s ease;
   background: transparent;
   border-radius: 4px;
+  color: var(--xpopup__ico_close_color, #fff);
+  text-decoration: none;
+}
+.b-xpopup__image-action:hover,
+.b-xpopup__image-action:focus,
+.b-xpopup__image-action:active,
+.b-xpopup__image-action:visited {
   color: var(--xpopup__ico_close_color, #fff);
   text-decoration: none;
 }
