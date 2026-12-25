@@ -46,9 +46,10 @@
         // windows, linux -> linux-gnome, macos, иначе default)
         skin: "default",
         skinMod: "",
-        // true — тёмная версия скина; 'auto' — по системной теме
-        // (prefers-color-scheme: dark), в том числе с живым переключением
-        darkMode: false,
+        // 'light' — светлая версия скина; 'dark' — тёмная версия скина;
+        // 'auto' — по системной теме (prefers-color-scheme: dark),
+        // в том числе с живым переключением
+        darkMode: "light",
         extraClass: "", //позволяет добавить любые доп.классы
         preloader: true,
 

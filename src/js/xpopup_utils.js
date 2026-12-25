@@ -162,10 +162,11 @@
 
     /**
      * Разрешает значение опции darkMode в boolean:
-     * true/"true" — тёмный режим, "auto" — по системной теме, иначе светлый.
+     * 'dark' — тёмный режим, 'auto' — по системной теме,
+     * 'light' (и любое другое значение) — светлый.
      */
     resolveDarkMode(darkMode) {
-      if (darkMode === true || darkMode === "true") {
+      if (darkMode === "dark") {
         return true;
       }
       if (darkMode === "auto") {

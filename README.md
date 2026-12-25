@@ -24,9 +24,10 @@
 ### 🎨 Скины и темы
 - **11 светлых скинов**: default, vk, strong, lite, ios, material3, ya, gos, windows, linux-gnome, macos
 - **11 тёмных версий**: у каждого скина есть `-dark`-вариант (`default-dark`, `vk-dark`, ...), всего 22 скина
-- **Тёмный режим**: `darkMode: true` добавляет суффикс `-dark` к имени скина, а `darkMode: 'auto'`
-  выбирает тему по системной настройке `prefers-color-scheme: dark` и переключает уже открытые окна
-  в реальном времени (без перезагрузки контента; без `matchMedia` — светлая тема)
+- **Тёмный режим**: строка `darkMode`: `'light'` (по умолчанию), `'dark'` (добавляет суффикс `-dark`
+  к имени скина) или `'auto'` — по системной настройке `prefers-color-scheme: dark` с живым
+  переключением уже открытых окон в реальном времени (без перезагрузки контента; без `matchMedia` —
+  светлая тема)
 - **Автовыбор скина под платформу**: `skin: 'auto'` — iOS/iPadOS → `ios`, Android → `material3`,
   Windows → `windows`, Linux → `linux-gnome`, macOS → `macos`, неизвестная платформа → `default`
 - **Модификаторы** — гибкая настройка отступов, заголовков, фона (`skinMod`)
@@ -139,7 +140,7 @@ XPopup.open({
     headerCaption: 'Системное окно',
     content: '#my-hidden-content',
     skin: 'auto',
-    darkMode: 'auto' // true | false | 'auto'
+    darkMode: 'auto' // 'light' | 'dark' | 'auto'
 });
 
 // Открыть окно с собственным id и получить обновлённые данные окна

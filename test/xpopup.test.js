@@ -3693,13 +3693,12 @@ test("darkMode auto resolves system theme and falls back to light without matchM
 
   theme.setDark(true);
   assert.equal(utils.resolveDarkMode("auto"), true);
-  assert.equal(utils.resolveDarkMode(true), true);
-  assert.equal(utils.resolveDarkMode("true"), true);
-  assert.equal(utils.resolveDarkMode(false), false);
-  assert.equal(utils.resolveDarkMode("false"), false);
+  assert.equal(utils.resolveDarkMode("dark"), true);
+  assert.equal(utils.resolveDarkMode("light"), false);
+  assert.equal(utils.resolveDarkMode(), false);
 
   const skins = ["vk", "lite"];
-  const resolved = utils.resolveSkin(skins, true);
+  const resolved = utils.resolveSkin(skins, "dark");
   assert.deepEqual(resolved, ["vk-dark", "lite"]);
   assert.deepEqual(skins, ["vk", "lite"], "declared skin options are not mutated");
 
@@ -3827,7 +3826,7 @@ test("theme change updates only darkMode: 'auto' boxes", async () => {
     boxId: 1,
     headerCaption: "Explicit light",
     content: "<div>Explicit light</div>",
-    darkMode: false,
+    darkMode: "light",
   });
   window.XPopup.open({
     ...base,
@@ -3841,7 +3840,7 @@ test("theme change updates only darkMode: 'auto' boxes", async () => {
     boxId: 3,
     headerCaption: "Explicit dark",
     content: "<div>Explicit dark</div>",
-    darkMode: true,
+    darkMode: "dark",
   });
 
   const boxes = Array.from(window.document.querySelectorAll(".b-xpopup__box"));
@@ -3875,7 +3874,7 @@ test("theme change updates only darkMode: 'auto' boxes", async () => {
   assert.equal(theme.listenerCount(), 0);
 });
 
-test("update({ darkMode: false }) restores light skin after darkMode: true", () => {
+test("update({ darkMode: 'light' }) restores light skin after darkMode: 'dark'", () => {
   const { window } = createEnv({
     body: `<div id="pop-update-dark">Content</div>`,
   });
@@ -3884,7 +3883,7 @@ test("update({ darkMode: false }) restores light skin after darkMode: true", () 
     type: "inline",
     content: "#pop-update-dark",
     skin: "default",
-    darkMode: true,
+    darkMode: "dark",
     boxAnimation: false,
     bgAnimation: false,
     resizeAnimation: false,
@@ -3895,12 +3894,12 @@ test("update({ darkMode: false }) restores light skin after darkMode: true", () 
   assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
   assert.equal(window.XPopup.getWindow(id).opts.skin, "default");
 
-  window.XPopup.update({ darkMode: false });
+  window.XPopup.update({ darkMode: "light" });
   assert.equal(box.classList.contains("b-xpopup_skin_default"), true);
   assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), false);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_false"), true);
 
-  window.XPopup.update({ darkMode: true });
+  window.XPopup.update({ darkMode: "dark" });
   assert.equal(box.classList.contains("b-xpopup_skin_default-dark"), true);
   assert.equal(box.classList.contains("b-xpopup_dark-mode_true"), true);
 
