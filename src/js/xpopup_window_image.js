@@ -168,6 +168,10 @@
         .attr("aria-pressed", zoomed ? "true" : "false")
         .attr("aria-label", label)
         .attr("title", label);
+      $btn
+        .find(".b-xpopup-ico")
+        .toggleClass("b-xpopup-ico_zoom-in", !zoomed)
+        .toggleClass("b-xpopup-ico_zoom-out", !!zoomed);
     },
 
     _applyZoomState(el, zoom) {

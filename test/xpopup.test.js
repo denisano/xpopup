@@ -1168,7 +1168,15 @@ test("image gallery updates download/share metadata and title for each frame", a
     $(".b-xpopup__image-action_download").attr("href"),
     "https://example.com/dl-a.jpg",
   );
+  assert.equal(
+    $(".b-xpopup__image-action_download .b-xpopup-ico_download").length,
+    1,
+  );
   assert.equal($(".b-xpopup__image-action_share").length, 1);
+  assert.equal(
+    $(".b-xpopup__image-action_share .b-xpopup-ico_share").length,
+    1,
+  );
 
   $(".b-xpopup__arrow_right").trigger("click");
   await wait(20);
@@ -2307,6 +2315,8 @@ test("built-in icon set includes common action icons", () => {
     "trash",
     "refresh",
     "search",
+    "zoom-in",
+    "zoom-out",
     "edit",
     "copy",
     "download",
@@ -4051,6 +4061,8 @@ test("image zoom caches geometry, coalesces drag frames and flushes on pointerup
   const { winData } = openGallery($, window);
   loadPreloaded(winData);
 
+  assert.equal($(".b-xpopup__image-action_zoom .b-xpopup-ico_zoom-in").length, 1);
+
   const el = window.XPopup.getStorage().getElements();
   const img = window.document.querySelector(".b-xpopup-image__img");
   const layer = img.closest(".b-xpopup-image__anim-layer") || img.parentElement;
@@ -4084,6 +4096,11 @@ test("image zoom caches geometry, coalesces drag frames and flushes on pointerup
 
   assert.equal(el._zoom.scale, 2);
   assert.equal(rectCalls, 1, "geometry is read once for the zoom");
+  assert.equal(
+    $(".b-xpopup__image-action_zoom .b-xpopup-ico_zoom-out").length,
+    1,
+    "zoomed image action should switch to zoom-out icon",
+  );
   assert.equal(
     img.style.transform,
     "translate3d(0.00px,0.00px,0) scale(2.0000)",

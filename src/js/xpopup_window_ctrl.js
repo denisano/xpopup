@@ -1404,7 +1404,7 @@
           iconTitle +
           '" class="b-xpopup__image-action b-xpopup__image-action_zoom b-xpopup-option_close_off" title="' +
           iconTitle +
-          '"></a>';
+          '"><span class="b-xpopup-ico b-xpopup-ico_zoom-in"></span></a>';
       }
 
       const shareAction = winData.opts.imageShareAction || "auto";
@@ -1423,7 +1423,7 @@
           iconTitle +
           '" class="b-xpopup__image-action b-xpopup__image-action_share b-xpopup-option_close_off" title="' +
           iconTitle +
-          '"></a>';
+          '"><span class="b-xpopup-ico b-xpopup-ico_share"></span></a>';
       }
 
       const downloadAction = winData.opts.imageDownloadAction || "auto";
@@ -1448,7 +1448,7 @@
           iconTitle +
           '" class="b-xpopup__image-action b-xpopup__image-action_download b-xpopup-option_close_off" title="' +
           iconTitle +
-          '"></a>';
+          '"><span class="b-xpopup-ico b-xpopup-ico_download"></span></a>';
       }
 
       el.$imageActions.html(actionsHtml);
