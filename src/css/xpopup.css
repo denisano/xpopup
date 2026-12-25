@@ -663,7 +663,8 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 /* ============================================================
    5.3 SCREEN — фиксированная в углу экрана
    Используется для image-типа и полноэкранных режимов.
-   Полупрозрачный тёмный фон, белая иконка.
+   Цвет иконки берётся из скина (у lite/image — белый),
+   чтобы кнопка была видна и на светлой шапке, и на тёмной.
    НЕ зависит от CSS-переменных outside-позиционирования.
    ============================================================ */
 .b-xpopup__close_type_screen {
@@ -676,7 +677,7 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   /* border-radius: 6px; */
   z-index: 1051;
   opacity: 0.75;
-  color: #fff; /* белая иконка */
+  color: var(--xpopup__ico_close_color, #fff);
   /* Сбрасываем outside-переменные */
   --xpopup__close_outside_top: auto;
   --xpopup__close_outside_left: auto;
@@ -685,7 +686,7 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   font-size: 24px;
 }
 .b-xpopup__close_type_screen .b-xpopup-ico_close {
-  background-color: #fff; /* всегда белый */
+  background-color: var(--xpopup__ico_close_color, #fff);
 }
 .b-xpopup__close_type_screen:hover {
   opacity: 1;
@@ -693,10 +694,10 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 }
 /* Убираем _inside-corner для screen (если случайно добавился) */
 .b-xpopup__close_type_screen._inside-corner {
-  color: #fff;
+  color: var(--xpopup__ico_close_color, #fff);
 }
 .b-xpopup__close_type_screen._inside-corner .b-xpopup-ico_close {
-  background-color: #fff;
+  background-color: var(--xpopup__ico_close_color, #fff);
 }
 
 /* ============================================================
