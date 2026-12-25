@@ -653,7 +653,7 @@
 
   /* --- Переменные --- */
   --xpopup_border-radius: 14px;
-  --xpopup_background: rgba(255, 255, 255, 0.95);
+  --xpopup_background: rgba(250, 250, 252, 0.94);
   --xpopup_box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 4px 24px rgba(0, 0, 0, 0.12);
   --xpopup_padding_base: 20px;
 
@@ -669,7 +669,7 @@
   --xpopup__content_padding: var(--xpopup_padding_base);
   --xpopup__content_color: #1d1d1f;
 
-  --xpopup__footer_background: rgba(242, 242, 247, 0.8);
+  --xpopup__footer_background: rgba(242, 242, 247, 0.94);
   --xpopup__footer_border-top: 1px solid rgba(0, 0, 0, 0.08);
   --xpopup__footer_color: #1d1d1f;
 
@@ -698,7 +698,7 @@
   border-radius: var(--xpopup_border-radius);
   box-shadow: var(--xpopup_box-shadow);
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--xpopup_background);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
 }
@@ -766,6 +766,11 @@
   overflow: hidden;
   border-radius: 7px;
   display: inline-flex;
+}
+
+/* В прилипшем состоянии шапка должна перекрывать прокручиваемый контент */
+.b-xpopup_skin_ios.b-xpopup_has-sticked .b-xpopup__header {
+  background: #f2f2f7;
 }
 
 /* Подвал */
@@ -2338,7 +2343,7 @@
 
   /* --- Переменные --- */
   --xpopup_border-radius: 14px;
-  --xpopup_background: rgba(28, 28, 30, 0.95);
+  --xpopup_background: rgba(28, 28, 30, 0.92);
   --xpopup_box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 24px rgba(0, 0, 0, 0.3);
   --xpopup_padding_base: 20px;
 
@@ -2354,7 +2359,7 @@
   --xpopup__content_padding: var(--xpopup_padding_base);
   --xpopup__content_color: #f5f5f7;
 
-  --xpopup__footer_background: rgba(44, 44, 46, 0.8);
+  --xpopup__footer_background: rgba(44, 44, 46, 0.94);
   --xpopup__footer_border-top: 1px solid rgba(255, 255, 255, 0.08);
   --xpopup__footer_color: #f5f5f7;
 
@@ -2383,7 +2388,7 @@
   border-radius: var(--xpopup_border-radius);
   box-shadow: var(--xpopup_box-shadow);
   overflow: hidden;
-  background: rgba(28, 28, 30, 0.72);
+  background: var(--xpopup_background);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
 }
@@ -2451,6 +2456,11 @@
   overflow: hidden;
   border-radius: 7px;
   display: inline-flex;
+}
+
+/* В прилипшем состоянии шапка должна перекрывать прокручиваемый контент */
+.b-xpopup_skin_ios-dark.b-xpopup_has-sticked .b-xpopup__header {
+  background: #1c1c1e;
 }
 
 /* Подвал */
