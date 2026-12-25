@@ -10,6 +10,18 @@
     return String(a) === String(b);
   }
 
+  /** Возвращает числовое значение id или null, если значение не числовое. */
+  function _toNumericId(value) {
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : null;
+    }
+    if (typeof value === "string" && value.trim() !== "") {
+      const numeric = Number(value);
+      return Number.isFinite(numeric) ? numeric : null;
+    }
+    return null;
+  }
+
   class XpopupStorage {
     /** Счётчик для разрешения коллизий id окон (см. addWindowToBox) */
     static _idSeq = 0;
@@ -48,9 +60,30 @@
       this.getBox(boxId).curWindowId = id;
     }
 
+    /**
+     * Возвращает свободный id нового бокса выше всех существующих числовых id.
+     * Используется для специального значения boxId: "next".
+     */
+    getNextBoxId() {
+      let maxBoxId = 0;
+      const consider = (value) => {
+        const numeric = _toNumericId(value);
+        if (numeric !== null && numeric > maxBoxId) {
+          maxBoxId = numeric;
+        }
+      };
+
+      this._boxes.forEach((box) => {
+        if (box) consider(box.id);
+      });
+      consider(this.activeBoxId);
+
+      return maxBoxId + 1;
+    }
+
     activateBox(boxId) {
-      if (boxId === "new") {
-        boxId = this._boxes.length;
+      if (boxId === "next") {
+        boxId = this.getNextBoxId();
       }
       if (typeof boxId === "undefined") {
         if (typeof this.activeBoxId === "undefined") {
@@ -197,6 +230,9 @@
 
     getCurrentWindow(boxId) {
       const boxData = this.getBox(boxId);
+      if (boxData.id === undefined) {
+        return null;
+      }
       const id = boxData.curWindowId;
       const win = this.findBoxWindows({ id: id }, boxData.id)[0];
       return win || null;

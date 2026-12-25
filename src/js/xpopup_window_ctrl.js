@@ -975,6 +975,18 @@
         type: o.type,
       });
 
+      // Специальный boxId: "next" разрешается один раз при открытии окна.
+      // После этого winData.boxId уже хранит конкретный id, поэтому при
+      // пересборке опций не даём исходным passedOptions/triggerOptions
+      // вернуть маркер и повторно активировать новый бокс.
+      if (
+        o.boxId === "next" &&
+        windowData.boxId !== undefined &&
+        windowData.boxId !== null
+      ) {
+        o.boxId = windowData.boxId;
+      }
+
       return o;
     }
 

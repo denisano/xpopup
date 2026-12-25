@@ -300,6 +300,40 @@ test("storage compares numeric and string ids consistently", () => {
   );
 });
 
+test("storage picks next box id above all numeric boxes", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const st = window.XPopup.getStorage();
+
+  assert.equal(st.getNextBoxId(), 1, "empty storage starts from 1");
+
+  st.activateBox(1);
+  st.addWindowToBox({ id: "w1", opts: {}, autoDetectedOptions: {} });
+  st.activateBox("2");
+  st.addWindowToBox({ id: "w2", opts: {}, autoDetectedOptions: {} });
+  st.activateBox(4);
+  st.addWindowToBox({ id: "w4", opts: {}, autoDetectedOptions: {} });
+
+  // Активен бокс 2, но id нового бокса должен быть выше существующего 4.
+  st.activateBox(2);
+  assert.equal(st.getNextBoxId(), 5);
+
+  // Нечисловой id не участвует в поиске максимума.
+  st.activateBox("custom");
+  assert.equal(st.getNextBoxId(), 5);
+
+  assert.equal(st.activateBox("next"), 5);
+  assert.equal(st.activeBoxId, 5);
+  assert.equal(st.getBox().id, 5);
+
+  const onlyCustom = new window.XPopup._XpopupStorage();
+  onlyCustom.activateBox("custom");
+  assert.equal(
+    onlyCustom.getNextBoxId(),
+    1,
+    "without numeric boxes the next id is 1",
+  );
+});
+
 function finishImageLoad(window, winData) {
   const img = winData.$img && winData.$img[0];
   assert.ok(img, "image loader element should exist");
@@ -3276,6 +3310,260 @@ test("independent boxes keep separate focus and close one by one", () => {
   assert.equal(doc.querySelectorAll(".b-xpopup__box").length, 0);
   assert.equal(window.XPopup.isOpen(), false);
   assert.equal(doc.activeElement, trigger1);
+});
+
+test("boxId: 'next' opens a new box above the active one", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  const firstId = api.open({
+    ...base,
+    html: "<div>Base window</div>",
+  });
+  assert.equal(st.activeBoxId, 1);
+  assert.equal(api.getWindow(firstId).boxId, 1);
+
+  const nextOptions = {
+    ...base,
+    boxId: "next",
+    html: "<div>Next window</div>",
+    headerCaption: "Next",
+  };
+  const secondId = api.open(nextOptions);
+  assert.equal(st.activeBoxId, 2);
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1, 2],
+  );
+  assert.equal(nextOptions.boxId, "next", "options object is not mutated");
+  assert.equal(api.getWindow(secondId).boxId, 2);
+  assert.equal(api.getWindow(secondId).opts.boxId, 2);
+  assert.equal(
+    window.document.querySelectorAll(".b-xpopup__box").length,
+    2,
+  );
+
+  // Дочернее окно без boxId остаётся в том же боксе и не получает маркер.
+  const childId = api.open({
+    ...base,
+    html: "<div>Child window</div>",
+  });
+  assert.equal(st._boxes.length, 2);
+  assert.equal(st.activeBoxId, 2);
+  assert.equal(api.getWindow(childId).boxId, 2);
+  assert.equal(api.getWindow(childId).opts.boxId, 2);
+  assert.equal(api.getWindow(childId).parentId, secondId);
+
+  api.close("win");
+  assert.equal(st._boxes.length, 2);
+  assert.equal(st.activeBoxId, 2);
+  assert.equal(api.getCurrentWindow().id, secondId);
+
+  // Повторное открытие с тем же объектом опций создаёт следующий бокс.
+  const thirdId = api.open(nextOptions);
+  assert.equal(nextOptions.boxId, "next");
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1, 2, 3],
+  );
+  assert.equal(st.activeBoxId, 3);
+  assert.equal(api.getWindow(thirdId).opts.boxId, 3);
+
+  // Закрытие верхних боксов оставляет нижележащие.
+  api.close("box");
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1, 2],
+  );
+  assert.equal(st.activeBoxId, 2);
+  api.close("box");
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1],
+  );
+  assert.equal(api.isOpen(), true);
+  assert.equal(api.getCurrentWindow().opts.boxId, 1);
+  api.close("box");
+  assert.equal(api.isOpen(), false);
+});
+
+test("boxId: 'next' chooses an id above existing boxes when active + 1 is taken", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  api.open({ ...base, boxId: 1, html: "<div>Box 1</div>" });
+  api.open({ ...base, boxId: 2, html: "<div>Box 2</div>" });
+  api.open({ ...base, boxId: 4, html: "<div>Box 4</div>" });
+
+  // Активен бокс 2, но id 3 ещё не занят: новый бокс всё равно должен
+  // оказаться выше существующего бокса 4.
+  st.activateBox(2);
+  api.open({ ...base, boxId: "next", html: "<div>Box next</div>" });
+
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1, 2, 4, 5],
+  );
+  assert.equal(st.activeBoxId, 5);
+  assert.equal(api.getCurrentWindow().opts.boxId, 5);
+
+  const nextBox = window.document.querySelector(".b-xpopup__box_box-id_5");
+  const box4 = window.document.querySelector(".b-xpopup__box_box-id_4");
+  assert.ok(nextBox);
+  assert.ok(box4);
+  assert.ok(Number(nextBox.style.zIndex) > Number(box4.style.zIndex));
+
+  api.close("box");
+  api.close("box");
+  api.close("box");
+  api.close("box");
+  assert.equal(api.isOpen(), false);
+});
+
+test("boxId: 'next' stays resolved after delayed render and update", async () => {
+  const { window } = createEnv({
+    body: `<div id="next-delayed" style="display:none"><div class="next-delayed-body">Delayed</div></div>`,
+  });
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const options = {
+    type: "inline",
+    boxId: "next",
+    content: "#next-delayed",
+    minLoadingTimeout: 30,
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  const id = api.open(options);
+  assert.equal(st._boxes.length, 1);
+  assert.equal(st.activeBoxId, 1);
+  assert.equal(api.getWindow(id).opts.boxId, 1);
+  assert.equal(options.boxId, "next");
+
+  await wait(70);
+
+  assert.equal(st._boxes.length, 1);
+  assert.equal(st.activeBoxId, 1);
+  assert.equal(api.getCurrentWindow().opts.boxId, 1);
+  assert.equal(options.boxId, "next");
+  assert.ok(
+    window.document.querySelector(".b-xpopup__content .next-delayed-body"),
+  );
+
+  api.update({ html: '<div class="next-updated-body">Updated</div>' });
+
+  assert.equal(st._boxes.length, 1);
+  assert.equal(st.activeBoxId, 1);
+  assert.equal(api.getCurrentWindow().opts.boxId, 1);
+  assert.ok(
+    window.document.querySelector(".b-xpopup__content .next-updated-body"),
+  );
+  api.close();
+});
+
+test("boxId: 'next' is not resolved by lookup and update APIs", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const id = api.open({
+    type: "inline",
+    html: "<div>Base window</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  assert.equal(api.getWindow(id, "next"), null);
+  assert.equal(api.getCurrentWindow("next"), null);
+  assert.equal(api.getWindows("next").length, 0);
+  assert.equal(api.update({ headerCaption: "Wrong box" }, id, "next"), null);
+
+  // boxId в update() игнорируется и не создаёт новый бокс.
+  api.update({ boxId: "next", headerCaption: "Renamed" });
+  assert.equal(st._boxes.length, 1);
+  assert.equal(st.activeBoxId, 1);
+  assert.equal(api.getCurrentWindow().opts.boxId, 1);
+  assert.equal(api.getCurrentWindow().opts.headerCaption, "Renamed");
+
+  api.close();
+});
+
+test("data-xpopup-box-id='next' opens new boxes above the active one", async () => {
+  const { window, $ } = createEnv({
+    body: `
+      <button id="open-next-data" type="button"
+         data-xpopup-open data-xpopup-type="inline" data-xpopup-box-id="next"
+         data-xpopup-header-caption="Next data box"
+         data-xpopup-html="<div class='next-data-body'>Data next</div>"
+         data-xpopup-box-animation="false"
+         data-xpopup-bg-animation="false"
+         data-xpopup-resize-animation="false">Open next</button>
+    `,
+    scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
+  });
+  const api = window.XPopup;
+  const st = api.getStorage();
+
+  api.open({
+    type: "inline",
+    html: "<div>Base window</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  assert.equal(st.activeBoxId, 1);
+  assert.equal(st._boxes.length, 1);
+
+  $("#open-next-data").trigger("click");
+  await wait(30);
+
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1, 2],
+  );
+  assert.equal(st.activeBoxId, 2);
+  assert.equal(api.getCurrentWindow().opts.boxId, 2);
+  assert.equal(api.getCurrentWindow().triggerOptions.boxId, "next");
+  assert.equal(
+    window.document.querySelectorAll(".b-xpopup__content .next-data-body")
+      .length,
+    1,
+  );
+
+  // Повторный клик открывает следующий бокс и не забирает контент у прежнего.
+  $("#open-next-data").trigger("click");
+  await wait(30);
+
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1, 2, 3],
+  );
+  assert.equal(st.activeBoxId, 3);
+  assert.equal(api.getCurrentWindow().opts.boxId, 3);
+  assert.equal(
+    window.document.querySelectorAll(".b-xpopup__content .next-data-body")
+      .length,
+    2,
+  );
+
+  api.close();
+  window.close();
 });
 
 test("prefers-reduced-motion disables opening and resize animations", () => {
