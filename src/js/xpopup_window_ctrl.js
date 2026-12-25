@@ -1731,6 +1731,31 @@
     }
 
     /**
+     * Применяет произвольные пользовательские классы (extraClass) к корневому
+     * боксу окна и снимает ранее применённые, не входящие в новый набор.
+     * Применённый набор хранится в data, чтобы корректно обновляться при update().
+     */
+    _applyExtraClass($box, extraClass) {
+      const prev =
+        typeof $box.data("xpopupExtraClass") === "string"
+          ? $box.data("xpopupExtraClass").split(/\s+/).filter(Boolean)
+          : [];
+      const raw = Array.isArray(extraClass)
+        ? extraClass.join(" ")
+        : extraClass || "";
+      const next = String(raw).split(/\s+/).filter(Boolean);
+
+      prev.forEach((cls) => {
+        if (next.indexOf(cls) === -1) $box.removeClass(cls);
+      });
+      next.forEach((cls) => {
+        $box.addClass(cls);
+      });
+
+      $box.data("xpopupExtraClass", next.join(" "));
+    }
+
+    /**
      * Обновляет классы скина/опций/анимаций на элементов бокса.
      * Вынесено из _setContent, чтобы обновлять опции без перерисовки контента.
      */
@@ -1753,6 +1778,13 @@
         winData.opts.mainClass,
         el.$boxAndBg,
       );
+
+      // ===================================================================
+      // extraClass: произвольные классы на корневом боксе (переопределение
+      // CSS-переменных для конкретного окна). Храним применённые классы в
+      // data, чтобы корректно снимать их при update().
+      // ===================================================================
+      this._applyExtraClass(el.$box, winData.opts.extraClass);
 
       // ===================================================================
       // sizeMode: 'screen' — окно занимает весь экран

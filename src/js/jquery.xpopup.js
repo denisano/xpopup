@@ -50,7 +50,12 @@
         // 'auto' — по системной теме (prefers-color-scheme: dark),
         // в том числе с живым переключением
         darkMode: "light",
-        extraClass: "", //позволяет добавить любые доп.классы
+        // Доп. классы через пробел: попадают на корневой бокс окна
+        // (используйте в CSS как .b-xpopup.мой-класс)
+        extraClass: "",
+        // Имя окна: добавляет класс b-xpopup_name_<name>
+        // (селектор .b-xpopup.b-xpopup_name_<name>)
+        name: "",
         preloader: true,
 
         // Настройки загрузки

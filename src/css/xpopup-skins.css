@@ -101,6 +101,14 @@
    --xpopup__ico_question_color       — знак вопроса (подсказка)
    --xpopup__ico_arrow_left_color     — стрелка влево (галерея)
    --xpopup__ico_arrow_right_color    — стрелка вправо (галерея)
+
+   Необязательные переопределения шапки (задаются пользователем на корневом
+   боксе; если не заданы, используются значения скина):
+   --xpopup__header_icon_color          — единый цвет иконок шапки
+   --xpopup__header_subcaption_color    — цвет подзаголовка шапки
+   --xpopup__header_link_hover_color    — цвет ссылок шапки при наведении
+   --xpopup__header_text_shadow         — тень текста шапки
+   --xpopup__header_sticked_background  — фон залипающей шапки
    ============================================================ */
 
 
@@ -189,6 +197,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.7;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_default .b-xpopup__header-subcaption:hover {
   opacity: 1;
@@ -334,6 +343,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.5;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_strong .b-xpopup__header-icon {
   font-size: 30px;
@@ -452,6 +462,7 @@
 /* Шапка */
 .b-xpopup_skin_vk .b-xpopup__header {
   background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
   color: var(--xpopup__header_color);
   font-weight: var(--xpopup__header_font-weight);
   font-size: var(--xpopup__header_font-size);
@@ -468,7 +479,7 @@
 .b-xpopup_skin_vk .b-xpopup__header-subcaption {
   font-size: 0.72em;
   font-weight: normal;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--xpopup__header_subcaption_color, rgba(255, 255, 255, 0.7));
 }
 .b-xpopup_skin_vk .b-xpopup__header-icon {
   font-size: 30px;
@@ -575,8 +586,10 @@
 
 /* Шапка */
 .b-xpopup_skin_lite .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
   color: var(--xpopup__header_color);
-  text-shadow: 0 0 1px #222;
+  text-shadow: var(--xpopup__header_text_shadow, 0 0 1px #222);
   font-size: var(--xpopup__header_font-size);
   text-transform: uppercase;
   text-align: center;
@@ -595,7 +608,7 @@
 .b-xpopup_skin_lite .b-xpopup__header-subcaption {
   font-size: 0.72em;
   font-weight: normal;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--xpopup__header_subcaption_color, rgba(255, 255, 255, 0.7));
 }
 .b-xpopup_skin_lite .b-xpopup__header-icon {
   font-size: 30px;
@@ -758,6 +771,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.6;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_ios .b-xpopup__header-icon {
   font-size: 28px;
@@ -770,7 +784,7 @@
 
 /* В прилипшем состоянии шапка должна перекрывать прокручиваемый контент */
 .b-xpopup_skin_ios.b-xpopup_has-sticked .b-xpopup__header {
-  background: #f2f2f7;
+  background: var(--xpopup__header_sticked_background, #f2f2f7);
 }
 
 /* Подвал */
@@ -913,6 +927,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.6;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_material3 .b-xpopup__header-icon {
   font-size: 28px;
@@ -1066,6 +1081,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.5;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_ya .b-xpopup__header-icon {
   font-size: 28px;
@@ -1214,7 +1230,7 @@
   text-decoration: none;
 }
 .b-xpopup_skin_gos .b-xpopup__header a:hover {
-  color: #2567b3;
+  color: var(--xpopup__header_link_hover_color, #2567b3);
   text-decoration: underline;
 }
 .b-xpopup_skin_gos .b-xpopup__header-caption {
@@ -1225,7 +1241,7 @@
 .b-xpopup_skin_gos .b-xpopup__header-subcaption {
   font-size: 0.75em;
   font-weight: normal;
-  color: #5c6f82;
+  color: var(--xpopup__header_subcaption_color, #5c6f82);
 }
 .b-xpopup_skin_gos .b-xpopup__header-icon {
   font-size: 28px;
@@ -1395,6 +1411,7 @@
   font-size: 0.78em;
   font-weight: normal;
   opacity: 0.65;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_windows .b-xpopup__header-icon {
   font-size: 24px;
@@ -1560,6 +1577,7 @@
   font-size: 0.75em;
   font-weight: normal;
   opacity: 0.65;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_linux-gnome .b-xpopup__header-icon {
   font-size: 26px;
@@ -1725,6 +1743,7 @@
   font-size: 0.75em;
   font-weight: normal;
   opacity: 0.6;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_macos .b-xpopup__header-icon {
   font-size: 26px;
@@ -1876,6 +1895,7 @@
 /* Шапка */
 .b-xpopup_skin_default-dark .b-xpopup__header {
   background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
   color: var(--xpopup__header_color);
   font-weight: var(--xpopup__header_font-weight);
   font-size: var(--xpopup__header_font-size);
@@ -1897,6 +1917,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.6;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_default-dark .b-xpopup__header-icon {
   font-size: 30px;
@@ -2036,6 +2057,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.5;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_strong-dark .b-xpopup__header-icon {
   font-size: 30px;
@@ -2148,6 +2170,7 @@
 /* Шапка */
 .b-xpopup_skin_vk-dark .b-xpopup__header {
   background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
   color: var(--xpopup__header_color);
   font-weight: var(--xpopup__header_font-weight);
   font-size: var(--xpopup__header_font-size);
@@ -2164,7 +2187,7 @@
 .b-xpopup_skin_vk-dark .b-xpopup__header-subcaption {
   font-size: 0.72em;
   font-weight: normal;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--xpopup__header_subcaption_color, rgba(255, 255, 255, 0.6));
 }
 .b-xpopup_skin_vk-dark .b-xpopup__header-icon {
   font-size: 30px;
@@ -2265,8 +2288,10 @@
 
 /* Шапка */
 .b-xpopup_skin_lite-dark .b-xpopup__header {
+  background: var(--xpopup__header_background);
+  border-bottom: var(--xpopup__header_border-bottom);
   color: var(--xpopup__header_color);
-  text-shadow: 0 0 1px #222;
+  text-shadow: var(--xpopup__header_text_shadow, 0 0 1px #222);
   font-size: var(--xpopup__header_font-size);
   text-transform: uppercase;
   text-align: center;
@@ -2285,7 +2310,7 @@
 .b-xpopup_skin_lite-dark .b-xpopup__header-subcaption {
   font-size: 0.72em;
   font-weight: normal;
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--xpopup__header_subcaption_color, rgba(255, 255, 255, 0.7));
 }
 .b-xpopup_skin_lite-dark .b-xpopup__header-icon {
   font-size: 30px;
@@ -2448,6 +2473,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.6;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_ios-dark .b-xpopup__header-icon {
   font-size: 28px;
@@ -2460,7 +2486,7 @@
 
 /* В прилипшем состоянии шапка должна перекрывать прокручиваемый контент */
 .b-xpopup_skin_ios-dark.b-xpopup_has-sticked .b-xpopup__header {
-  background: #1c1c1e;
+  background: var(--xpopup__header_sticked_background, #1c1c1e);
 }
 
 /* Подвал */
@@ -2602,6 +2628,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.6;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_material3-dark .b-xpopup__header-icon {
   font-size: 28px;
@@ -2751,6 +2778,7 @@
   font-size: 0.72em;
   font-weight: normal;
   opacity: 0.5;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_ya-dark .b-xpopup__header-icon {
   font-size: 28px;
@@ -2895,7 +2923,7 @@
   text-decoration: none;
 }
 .b-xpopup_skin_gos-dark .b-xpopup__header a:hover {
-  color: #4d94e6;
+  color: var(--xpopup__header_link_hover_color, #4d94e6);
   text-decoration: underline;
 }
 .b-xpopup_skin_gos-dark .b-xpopup__header-caption {
@@ -2906,7 +2934,7 @@
 .b-xpopup_skin_gos-dark .b-xpopup__header-subcaption {
   font-size: 0.75em;
   font-weight: normal;
-  color: #8b95a5;
+  color: var(--xpopup__header_subcaption_color, #8b95a5);
 }
 .b-xpopup_skin_gos-dark .b-xpopup__header-icon {
   font-size: 28px;
@@ -3075,6 +3103,7 @@
   font-size: 0.78em;
   font-weight: normal;
   opacity: 0.7;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_windows-dark .b-xpopup__header-icon {
   font-size: 24px;
@@ -3239,6 +3268,7 @@
   font-size: 0.75em;
   font-weight: normal;
   opacity: 0.7;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_linux-gnome-dark .b-xpopup__header-icon {
   font-size: 26px;
@@ -3403,6 +3433,7 @@
   font-size: 0.75em;
   font-weight: normal;
   opacity: 0.7;
+  color: var(--xpopup__header_subcaption_color, currentColor);
 }
 .b-xpopup_skin_macos-dark .b-xpopup__header-icon {
   font-size: 26px;

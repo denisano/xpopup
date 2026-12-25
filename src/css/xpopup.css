@@ -63,6 +63,13 @@
   --xpopup__ico_question_color: var(--xpopup__header_color);
   --xpopup__ico_arrow_left_color: var(--xpopup__header_color);
   --xpopup__ico_arrow_right_color: var(--xpopup__header_color);
+
+  /* Необязательные переопределения шапки (если не заданы — берутся значения скина):
+     --xpopup__header_icon_color          — единый цвет иконок шапки
+     --xpopup__header_subcaption_color    — цвет подзаголовка шапки
+     --xpopup__header_link_hover_color    — цвет ссылок шапки при наведении
+     --xpopup__header_text_shadow         — тень текста шапки (lite)
+     --xpopup__header_sticked_background  — фон залипающей шапки (ios) */
 }
 
 /* ============================================================
@@ -651,10 +658,13 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 
 /* Когда кнопка (частично) внутри — цвет как у текста шапки */
 .b-xpopup__close_type_outside._inside-corner {
-  color: var(--xpopup__ico_close_color, #000);
+  color: var(--xpopup__header_icon_color, var(--xpopup__ico_close_color, #000));
 }
 .b-xpopup__close_type_outside._inside-corner .b-xpopup-ico_close {
-  background-color: var(--xpopup__ico_close_color, currentColor);
+  background-color: var(
+    --xpopup__header_icon_color,
+    var(--xpopup__ico_close_color, currentColor)
+  );
 }
 
 /* ============================================================

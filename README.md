@@ -32,6 +32,10 @@
   Windows → `windows`, Linux → `linux-gnome`, macOS → `macos`, неизвестная платформа → `default`
 - **Модификаторы** — гибкая настройка отступов, заголовков, фона (`skinMod`)
 - **CSS-переменные** — полная кастомизация без перекомпиляции
+- **Своя тема без нового скина** — `extraClass` или `name` на окне + переопределение
+  `--xpopup__header_background`, `--xpopup__header_color`, `--xpopup__header_icon_color`
+  и `--xpopup__header_subcaption_color`; светлый/тёмный варианты через
+  `.b-xpopup_dark-mode_true` работают с `darkMode: 'dark'` и `'auto'`
 - **Встроенные иконки** — 40+ SVG-иконок на CSS `mask-image` (`b-xpopup-ico_*`: стрелки, галочки, кружочки, информация, предупреждение, ошибка, корзина, обновление, сообщение, пользователь, группа, сердце, настройки и др.), без внешних шрифтов
 
 ### 🎬 Анимации
@@ -155,6 +159,39 @@ XPopup.update({ html: '<div>Новый контент</div>' }, id);
 
 // Закрыть
 XPopup.close();
+```
+
+### Своя шапка без нового скина
+
+Переменные скина объявлены на корневом боксе (`.b-xpopup`), поэтому переопределяйте их
+на боксе, а не в `:root`. Задайте окну `extraClass` (или `name`) и подключите CSS после
+`xpopup-skins.css`:
+
+```css
+.b-xpopup.my-header-theme {
+    --xpopup__header_background: #eef2ff;
+    --xpopup__header_color: #1e1b4b;
+    --xpopup__header_icon_color: #4338ca;
+    --xpopup__header_subcaption_color: rgba(30, 27, 75, 0.72);
+}
+/* darkMode: 'dark' или 'auto' в тёмной системной теме */
+.b-xpopup.my-header-theme.b-xpopup_dark-mode_true {
+    --xpopup__header_background: #1e1b4b;
+    --xpopup__header_color: #e0e7ff;
+    --xpopup__header_icon_color: #c7d2fe;
+    --xpopup__header_subcaption_color: rgba(224, 231, 255, 0.72);
+}
+```
+
+```javascript
+XPopup.open({
+    type: 'inline',
+    skin: 'vk',
+    darkMode: 'auto',
+    extraClass: 'my-header-theme',
+    headerCaption: 'Своя шапка',
+    content: '#my-content'
+});
 ```
 
 ### Доступ к API

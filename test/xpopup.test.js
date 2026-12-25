@@ -4565,3 +4565,113 @@ test("open() passes mutable options to onWindowSettingsAlter handlers", () => {
   );
   api.close();
 });
+
+test("extraClass and name add custom classes to the root box and update cleanly", () => {
+  const { window } = createEnv({
+    body: `<div id="pop-custom-class">Content</div>`,
+  });
+
+  window.XPopup.open({
+    type: "inline",
+    content: "#pop-custom-class",
+    extraClass: "header-theme brand-header",
+    name: "brand-popup",
+    headerCaption: "Custom class",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  const box = window.document.querySelector(".b-xpopup__box");
+  assert.equal(box.classList.contains("header-theme"), true);
+  assert.equal(box.classList.contains("brand-header"), true);
+  assert.equal(box.classList.contains("b-xpopup_name_brand-popup"), true);
+
+  window.XPopup.update({ extraClass: "header-theme", name: "brand-popup-2" });
+  assert.equal(box.classList.contains("header-theme"), true);
+  assert.equal(box.classList.contains("brand-header"), false);
+  assert.equal(box.classList.contains("b-xpopup_name_brand-popup"), false);
+  assert.equal(box.classList.contains("b-xpopup_name_brand-popup-2"), true);
+
+  window.XPopup.update({ extraClass: "" });
+  assert.equal(box.classList.contains("header-theme"), false);
+  assert.equal(box.classList.contains("brand-header"), false);
+
+  // Повторное задание тех же классов после очистки
+  window.XPopup.update({ extraClass: "header-theme" });
+  assert.equal(box.classList.contains("header-theme"), true);
+
+  window.XPopup.close();
+});
+
+test("header theme CSS variables are exposed without changing skin defaults", () => {
+  const iconsCss = fs.readFileSync(
+    path.join(ROOT, "src", "css", "xpopup-icons.css"),
+    "utf8",
+  );
+  for (const iconVar of [
+    "ico_close_color",
+    "ico_back_color",
+    "ico_actions_color",
+    "ico_question_color",
+  ]) {
+    assert.match(
+      iconsCss,
+      new RegExp(
+        "\\.b-xpopup-ico_\\w+\\s*\\{[^}]*background-color:\\s*var\\(--xpopup__header_icon_color,\\s*var\\(--xpopup__" +
+          iconVar +
+          ",",
+      ),
+      "icon should honor --xpopup__header_icon_color: " + iconVar,
+    );
+  }
+
+  const skinsCss = fs.readFileSync(
+    path.join(ROOT, "src", "css", "xpopup-skins.css"),
+    "utf8",
+  );
+  const subcaptionBlocks = skinsCss.match(
+    /color:\s*var\(--xpopup__header_subcaption_color/g,
+  );
+  assert.equal(subcaptionBlocks.length, 22, "all skins use subcaption color var");
+  assert.match(
+    skinsCss,
+    /\.b-xpopup_skin_ios\.b-xpopup_has-sticked \.b-xpopup__header\s*\{[^}]*background:\s*var\(--xpopup__header_sticked_background, #f2f2f7\)/,
+  );
+  assert.match(
+    skinsCss,
+    /\.b-xpopup_skin_ios-dark\.b-xpopup_has-sticked \.b-xpopup__header\s*\{[^}]*background:\s*var\(--xpopup__header_sticked_background, #1c1c1e\)/,
+  );
+  assert.match(
+    skinsCss,
+    /\.b-xpopup_skin_gos \.b-xpopup__header a:hover\s*\{[^}]*color:\s*var\(--xpopup__header_link_hover_color, #2567b3\)/,
+  );
+  assert.match(
+    skinsCss,
+    /\.b-xpopup_skin_lite \.b-xpopup__header\s*\{[^}]*text-shadow:\s*var\(--xpopup__header_text_shadow, 0 0 1px #222\)/,
+  );
+
+  // Все скины должны применять базовые переменные шапки, иначе переопределение
+  // цвета фона/текста/границы не сработает для части скинов.
+  const skinNames = [
+    "default",
+    "strong",
+    "vk",
+    "lite",
+    "ios",
+    "material3",
+    "ya",
+    "gos",
+    "windows",
+    "linux-gnome",
+    "macos",
+  ];
+  for (const name of skinNames.concat(skinNames.map((n) => n + "-dark"))) {
+    const ruleRe = new RegExp(
+      "\\.b-xpopup_skin_" +
+        name +
+        " \\.b-xpopup__header\\s*\\{[^}]*border-bottom: var\\(--xpopup__header_border-bottom\\)",
+    );
+    assert.match(skinsCss, ruleRe, "skin applies header vars: " + name);
+  }
+});
