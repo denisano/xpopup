@@ -1,5 +1,5 @@
 /*! 
- * XPopup v3.9.2 2026-12-23
+ * XPopup v4.1.1 2026-12-25
  * Copyright (c) 2014 Denis Anokhin, Maxim Anokhin, [xmmgroup](https://xmmgroup.ru)
  *
  * XPopup website: https://xpopup.site
