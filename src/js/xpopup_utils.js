@@ -49,7 +49,7 @@
             trimmedData.substring(0, 100),
           );
         }
-        return data;
+        return { status: 0, data: e.message };
       }
     }
 
@@ -65,9 +65,16 @@
 
       if (el) {
         const dataPost = $(el).data("post");
-        if (dataPost) {
+        if (typeof dataPost === "string" && dataPost) {
+          const safeDecode = function (value) {
+            try {
+              return decodeURIComponent(value);
+            } catch (e) {
+              return value;
+            }
+          };
           dataPost.replace(/([^=&]+)=([^&]*)/g, function (m, key, value) {
-            fromDataPost[decodeURIComponent($.trim(key))] = decodeURIComponent(
+            fromDataPost[safeDecode($.trim(key))] = safeDecode(
               $.trim(value),
             );
           });
@@ -256,28 +263,11 @@
      * (классические десктопные браузеры: Windows Chrome, Firefox).
      */
     isScrollbarOverlay() {
-      // Измеряем ширину скроллбара на отдельном элементе, а не через
-      // сравнение window.innerWidth и clientWidth: во время открытого попапа
-      // body заблокирован (overflow: hidden), и такое сравнение всегда давало бы
-      // overlay. Пересчитываем каждый раз — без кэша, чтобы смена ориентации,
-      // зума или эмуляции устройства не оставляла устаревшее значение.
-      const ua = navigator.userAgent || "";
-      const isIOS = /iPhone|iPad|iPod/i.test(ua);
-      const isAndroid = /Android/i.test(ua);
-
-      if (isIOS || isAndroid) {
-        return true;
-      }
-
-      const scrollDiv = document.createElement("div");
-      scrollDiv.style.cssText =
-        "width: 99px; height: 99px; overflow: scroll; position: absolute; top: -9999px;";
-      (document.body || document.documentElement).appendChild(scrollDiv);
-      const hasClassicScrollbar =
-        scrollDiv.offsetWidth - scrollDiv.clientWidth > 0;
-      scrollDiv.parentNode.removeChild(scrollDiv);
-
-      return !hasClassicScrollbar;
+      // Определяем по платформе без создания DOM-узлов и принудительного
+      // layout: на iOS, Android и macOS скроллбар накладывается поверх
+      // контента, на Windows и Linux занимает место в ширине.
+      const platform = this.getPlatform();
+      return platform !== "windows" && platform !== "linux";
     }
 
     /**
@@ -411,14 +401,12 @@
         $sourceEl,
         removeClassesPrefixes,
       ).join(" ");
-      if (!$targetEl) {
-        $targetEl = $sourceEl;
-      }
+      const $target = $targetEl ? $($targetEl) : $($sourceEl);
       if (removeClasses) {
-        $targetEl.removeClass(removeClasses);
+        $target.removeClass(removeClasses);
       }
       if (addClasses) {
-        $targetEl.addClass(addClasses);
+        $target.addClass(addClasses);
       }
     }
 
@@ -444,8 +432,13 @@
         const cl = classes[i];
         for (let j = 0; j < classesPrefixes.length; j++) {
           const prefix = classesPrefixes[j];
-          if (cl.indexOf(prefix) !== -1) {
+          if (
+            typeof prefix === "string" &&
+            prefix &&
+            cl.indexOf(prefix) === 0
+          ) {
             matchedClasses.push(cl);
+            break;
           }
         }
       }
@@ -453,16 +446,134 @@
       return matchedClasses;
     }
 
+    /**
+     * Формирует объект настроек из data-атрибутов элемента (data-xpopup-*).
+     * Используется для триггеров, контента и декларативных опций окна.
+     *
+     * @param {object} winData данные окна, чей html нужно проанализировать
+     * @return {object|null}
+     */
+    extractContentOptions(winData) {
+      let contentOptions = null;
+
+      const content = winData.opts.html;
+
+      if (content) {
+        // Контент может прийти в разном виде. Ищем элемент .b-xpopup-data-container
+        // (корневой или дочерний), в data-атрибутах которого могут быть настройки окна.
+        const $content = $(content);
+        let $dataContainer = $content.filter(".b-xpopup-data-container").first();
+        if ($dataContainer.length === 0) {
+          $dataContainer = $content.find(".b-xpopup-data-container").first();
+        }
+        if ($dataContainer.length > 0) {
+          contentOptions = this.extractDataOptions($dataContainer);
+        }
+
+        const headerActionsSelector =
+          winData.opts.headerActionsSelector ||
+          (contentOptions && contentOptions.headerActionsSelector);
+        // Если передан селектор для поиска действий в шапке, найдём такие ссылки.
+        if (headerActionsSelector) {
+          const $actionsLinks = $content.find(headerActionsSelector);
+          const actions = [];
+          $actionsLinks.each(function () {
+            const $actionLink = $(this);
+            const href = $actionLink.attr("href");
+            if (!href) {
+              return;
+            }
+            const title = $actionLink.attr("title") || $actionLink.html();
+            const action = {
+              url: href,
+              title: title,
+              data: $actionLink.data(),
+              classes: $actionLink.attr("class"),
+            };
+            actions.push(action);
+          });
+          if (actions.length > 0) {
+            contentOptions = contentOptions || {};
+            contentOptions.headerActions = actions;
+          }
+        }
+      }
+
+      return contentOptions;
+    }
+
+    /**
+     * Формирует объект настроек из дата-атрибутов элемента el.
+     *
+     * @param {object} el элемент, в котором нужно поискать data-xpopup-*
+     * @return {object|null}
+     */
+    extractDataOptions(el, elType) {
+      if (typeof el !== "object" || el === null) {
+        return null;
+      }
+      const data = $(el).data();
+      if (Object.keys(data).length === 0) {
+        return null;
+      }
+
+      return this.extractPluginDataOptions(data, "xpopup");
+    }
+
+    /**
+     * Формирует объект настроек из дата-атрибутов с префиксом prefixToDelete
+     * (например, data-xpopup-width). Префикс удаляется из имён свойств;
+     * строковые 'true'/'false' преобразуются в Boolean.
+     *
+     * @param {object} dataObject
+     * @param {string} prefixToDelete
+     * @return {object}
+     */
+    extractPluginDataOptions(dataObject, prefixToDelete) {
+      if (Object.keys(dataObject).length === 0) {
+        return {};
+      }
+
+      const o = {};
+      const prefixLength = prefixToDelete.length;
+
+      Object.keys(dataObject).forEach((key) => {
+        const value = dataObject[key];
+
+        const prefix = key.slice(0, prefixLength);
+        if (prefix !== prefixToDelete) {
+          return;
+        }
+
+        let propName = key.slice(prefixLength);
+        propName = propName.charAt(0).toLowerCase() + propName.slice(1);
+
+        if (value === "true" || value === "false") {
+          o[propName] = value === "true";
+        } else {
+          o[propName] = value;
+        }
+      });
+
+      return o;
+    }
+
     isEmpty(mixedVar) {
-      return (
+      if (
         typeof mixedVar === "undefined" ||
         mixedVar === "" ||
-        mixedVar === 0 ||
-        mixedVar === "0" ||
         mixedVar === null ||
-        mixedVar === false ||
-        (Array.isArray(mixedVar) && mixedVar.length === 0)
-      );
+        mixedVar === false
+      ) {
+        return true;
+      }
+      if (Array.isArray(mixedVar)) {
+        return mixedVar.length === 0;
+      }
+      if (typeof mixedVar === "object") {
+        return Object.keys(mixedVar).length === 0;
+      }
+      return false;
     }
   }
 

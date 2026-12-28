@@ -20,18 +20,29 @@
     var $el = $(this);
     var options = {};
 
-    // Извлекаем все data-xpopup-* атрибуты в объект опций
-    var data = $el.data();
-    Object.keys(data).forEach(function (key) {
-      var propName = key.charAt(0).toLowerCase() + key.slice(1);
-      var value = data[key];
+    // Извлекаем только собственные data-xpopup-* атрибуты в объект опций:
+    // посторонние data-* (аналитика, id трекинга и т.п.) не должны попадать
+    // в настройки окна.
+    var el = $el[0];
+    var attrs = (el && el.attributes) || [];
+    for (var i = 0; i < attrs.length; i++) {
+      var attrName = attrs[i].name;
+      if (!/^data-xpopup-/i.test(attrName)) continue;
+      var jqKey = attrName
+        .slice(5)
+        .replace(/-([a-z])/g, function (m, ch) {
+          return ch.toUpperCase();
+        });
+      var propName = jqKey.slice("xpopup".length);
+      propName = propName.charAt(0).toLowerCase() + propName.slice(1);
+      var value = $el.data(jqKey);
 
       if (value === "true" || value === "false") {
         options[propName] = value === "true";
       } else {
         options[propName] = value;
       }
-    });
+    }
 
     // Если это ссылка с href — используем href как content
     if (
@@ -52,7 +63,7 @@
 
   $(document).on("click", "[data-xpopup-back]", function (e) {
     e.preventDefault();
-    xpopupApi.back();
+    xpopupApi.back({}, this);
   });
 
   /**

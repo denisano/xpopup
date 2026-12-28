@@ -1,4 +1,9 @@
 (function ($) {
+  /** Возвращает true, если значение id/boxId задано (включая 0). */
+  function _hasValue(value) {
+    return value !== undefined && value !== null && value !== "";
+  }
+
   /**
    * Public static functions
    */
@@ -445,23 +450,43 @@
      *     hook: string,          // имя хука, например "window_ready"
      *     data: any,             // payload события (может быть undefined)
      *     options: object|null,  // собираемые опции для "window_settings_alter"
+     *     boxId: any,            // id целевого бокса (или null)
      *     winData: object|null,  // данные целевого/текущего окна
-     *     elements: object,      // DOM-элементы активного бокса
+     *     elements: object,      // DOM-элементы целевого/активного бокса
      *   }
      *
      * @param {string} hookName
      * @param {*} data
-     * @param {{winData?: object, type?: string, elements?: object}} [context]
+     * @param {{boxId?: any, winData?: object, type?: string, elements?: object}} [context]
      */
     pluginInvokeAll(hookName, data, context) {
       const st = this.getStorage();
       const utils = this.getUtils();
       const ctxInput = context || {};
-      const boxWindow = st.getBoxWindow();
+      const contextBoxId =
+        ctxInput.boxId !== undefined && ctxInput.boxId !== null
+          ? ctxInput.boxId
+          : ctxInput.winData &&
+              ctxInput.winData.boxId !== undefined &&
+              ctxInput.winData.boxId !== null
+            ? ctxInput.winData.boxId
+            : undefined;
+      const boxWindow =
+        contextBoxId !== undefined
+          ? st.getBoxWindow(contextBoxId)
+          : st.getBoxWindow();
       const winData =
         ctxInput.winData !== undefined
           ? ctxInput.winData
-          : st.getCurrentWindow() || boxWindow;
+          : (contextBoxId !== undefined
+              ? st.getCurrentWindow(contextBoxId)
+              : st.getCurrentWindow()) || boxWindow;
+      const boxId =
+        contextBoxId !== undefined
+          ? contextBoxId
+          : winData && winData.boxId !== undefined && winData.boxId !== null
+            ? winData.boxId
+            : null;
 
       let type = ctxInput.type;
       if (!type) {
@@ -486,8 +511,15 @@
           hookName === "window_settings_alter" && data && typeof data === "object"
             ? data
             : null,
+        boxId: boxId,
         winData: winData || null,
-        elements: ctxInput.elements || st.getElements(),
+        elements:
+          ctxInput.elements ||
+          (boxId !== null
+            ? st.getElements(boxId)
+            : winData && winData.boxId !== undefined && winData.boxId !== null
+              ? st.getElements(winData.boxId)
+              : st.getElements()),
       };
 
       const handlerName = utils.camelize("on_" + hookName); //window_settings_alter -> onWindowSettingsAlter
@@ -568,21 +600,69 @@
     }
 
     /**
+     * Возвращает boxId бокса, внутри DOM которого находится triggerEl.
+     */
+    _resolveBoxIdByTrigger(triggerEl) {
+      if (!triggerEl) return undefined;
+      let el = triggerEl;
+      if (el instanceof jQuery) {
+        el = el.get(0);
+      } else if (typeof el === "string") {
+        el = document.querySelector(el);
+      }
+      if (!el || typeof el.contains !== "function") return undefined;
+
+      const st = this.getStorage();
+      const boxes = st._boxes || [];
+      for (let i = 0; i < boxes.length; i++) {
+        const box = boxes[i];
+        const elData = (box && box.elements) || {};
+        const boxNode = elData.$box && elData.$box[0];
+        const bgNode = elData.$bg && elData.$bg[0];
+        if (
+          (boxNode && (boxNode === el || boxNode.contains(el))) ||
+          (bgNode && (bgNode === el || bgNode.contains(el)))
+        ) {
+          return box.id;
+        }
+      }
+      return undefined;
+    }
+
+    /**
      * Public static methods
      */
     back(options, triggerEl) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
+      if (!options || typeof options !== "object") {
+        options = {};
+      }
 
-      if (!winData || !winData.parentId) {
+      let boxId;
+      if (_hasValue(options.boxId) && options.boxId !== "next") {
+        boxId = options.boxId;
+      } else {
+        boxId = this._resolveBoxIdByTrigger(triggerEl);
+      }
+      if (!_hasValue(boxId)) {
+        boxId = st.activeBoxId;
+      }
+
+      const winData = st.getCurrentWindow(boxId);
+      const parentId = winData ? winData.parentId : undefined;
+      if (
+        !winData ||
+        !_hasValue(parentId) ||
+        st.getWindowIndex(parentId, winData.boxId) === -1
+      ) {
         if (this.isDebug()) {
           console.warn("XPopup.back(): Parent window id is empty");
         }
         return false;
       }
 
-      // Открываем родительское окно (оно уже есть в стеке).
-      this.open({ id: winData.parentId });
+      // Открываем родительское окно в том же боксе (оно уже есть в стеке).
+      this.open({ id: parentId, boxId: winData.boxId });
       return true;
     }
 
@@ -615,10 +695,27 @@
         Object.prototype.hasOwnProperty.call(options, "content") ||
         Object.prototype.hasOwnProperty.call(options, "html") ||
         Object.prototype.hasOwnProperty.call(options, "type");
+      const hasOptionsId = _hasValue(options.id);
 
-      if (options.id) {
-        //Откроем окно, которое уже есть в кэше (например, для работы кнопки Back)
-        winData = st.getBoxWindow(options.id);
+      if (hasOptionsId) {
+        // Откроем окно, которое уже есть в кэше (например, для работы кнопки
+        // Back). Если явно указан boxId — ищем именно в этом боксе.
+        if (
+          options.boxId !== undefined &&
+          options.boxId !== null &&
+          options.boxId !== "" &&
+          options.boxId !== "next"
+        ) {
+          const found = st.findWindow(options.id, options.boxId);
+          winData = found ? found.winData : null;
+          if (winData) {
+            st.activateBox(options.boxId);
+          }
+        } else if (options.boxId === "next") {
+          winData = null;
+        } else {
+          winData = st.getBoxWindow(options.id);
+        }
         if (winData) {
           // Если контент был обновлён программно через update({ html }),
           // сохраняем его. Иначе удаляем результат предыдущего рендера,
@@ -655,7 +752,7 @@
         // { id } для несуществующего окна по-прежнему считается ошибкой.
       }
 
-      if (!winData && (!options.id || hasNewWindowSource)) {
+      if (!winData && (!hasOptionsId || hasNewWindowSource)) {
         //Добавим данные окна в стэк
         if (triggerEl) {
           //triggerEl должен быть объектом HTMLElement.
@@ -668,32 +765,40 @@
         }
         winData = winCtrl._buildWindowData(options, triggerEl);
 
-        if (!winData.opts.boxId) {
+        if (!_hasValue(winData.opts.boxId)) {
           st.activateBox();
         } else {
           st.activateBox(winData.opts.boxId);
         }
 
         st.addWindowToBox(winData);
+        if (typeof winCtrl._syncWindowEventCommands === "function") {
+          winCtrl._syncWindowEventCommands(winData);
+        }
       }
 
       if (winData) {
+        const targetBoxId = winData.boxId;
         //Загрузим и установим активное окно
         //Установим id нового окна.
         //Оно будет использоваться для фоновой загрузки и последующей обработки данных окна.
-        st.setBoxNewWindow(winData.id);
+        st.setBoxNewWindow(winData.id, targetBoxId);
         //Если текущего окна нет, то установим в качестве id текущего окна - id нового.
         //Это означает, что бокс только открывается.
-        if (!st.getCurrentWindow()) {
-          st.setCurWindow(winData.id);
+        if (!st.getCurrentWindow(targetBoxId)) {
+          st.setCurWindow(winData.id, targetBoxId);
         }
 
         //Запускаем процесс загрузки данных нового окна
-        winCtrl.fetchContent();
+        winCtrl.fetchContent(targetBoxId);
 
         //разбираемся со старым окном (перенести в колбэк или ивент)
         if (!this.isOpen()) {
-          xpopupApi.emit(xpopupApi.EVENT_BOX_OPEN_BEFORE);
+          xpopupApi.emit(
+            xpopupApi.EVENT_BOX_OPEN_BEFORE,
+            undefined,
+            { winData: winData, elements: st.getElements(targetBoxId) },
+          );
         }
         return winData.id;
       } else {
@@ -1026,24 +1131,89 @@
 
     /**
      * Позволяет добавить команды, которые будут выполняться при наступлении события eventName.
+     * Каждый вызов создаёт отдельный обработчик и не затирает предыдущие.
      *
-     * @param String eventName [description]
-     * @param Array commandsData   [description]
+     * @param String eventName
+     * @param Array commandsData
+     * @param String [owner] внутренний владелец подписки (для очистки через removeEventCommands)
+     * @param String|Number [scopeBoxId] выполнять только для событий этого бокса
+     * @param String|Number [scopeWindowId] выполнять window-события только для этого окна
+     * @return Function функция отписки
      */
-    addEventCommands(eventName, commandsData) {
-      // Используем собственный namespace, чтобы при повторных рендерах окна
-      // не накапливались дубли обработчиков, и не затирать подписки пользователя.
-      const ns = eventName + ".xpopup_cmds";
-      $(document).off(ns).on(ns, function () {
+    addEventCommands(
+      eventName,
+      commandsData,
+      owner,
+      scopeBoxId,
+      scopeWindowId,
+    ) {
+      this._eventCommandsSeq = this._eventCommandsSeq || 0;
+      this._eventCommandsOwners = this._eventCommandsOwners || {};
+
+      const hasOwner = _hasValue(owner);
+      const ownerKey = hasOwner ? String(owner) : "";
+      let ns;
+      if (hasOwner && this._eventCommandsOwners[ownerKey]) {
+        ns = this._eventCommandsOwners[ownerKey];
+      } else {
+        ns = "xpopup_cmds_" + ++this._eventCommandsSeq;
+        if (hasOwner) {
+          this._eventCommandsOwners[ownerKey] = ns;
+        }
+      }
+
+      const isWindowEvent = /^xpopup_window_/.test(eventName);
+      const handler = function (e, api, data, context) {
+        if (context && typeof context === "object") {
+          const ctxWin = context.winData;
+          const ctxBoxId =
+            ctxWin && _hasValue(ctxWin.boxId) ? ctxWin.boxId : context.boxId;
+          const ctxWindowId = ctxWin ? ctxWin.id : context.windowId;
+          if (
+            isWindowEvent &&
+            _hasValue(scopeWindowId) &&
+            _hasValue(ctxWindowId) &&
+            String(ctxWindowId) !== String(scopeWindowId)
+          ) {
+            return;
+          }
+          if (
+            _hasValue(scopeBoxId) &&
+            _hasValue(ctxBoxId) &&
+            String(ctxBoxId) !== String(scopeBoxId)
+          ) {
+            return;
+          }
+        }
         if (typeof XSyst !== "undefined") {
           XSyst.execCommands(commandsData);
         }
-      });
+      };
+
+      const eventNs = "." + ns;
+      $(document).on(eventName + eventNs, handler);
+      return function () {
+        $(document).off(eventNs, handler);
+      };
     }
 
-    setBoxStatus(newStatus) {
-      const boxData = this.getStorage().getBox();
-      const el = this.getStorage().getElements();
+    /**
+     * Удаляет все подписки, зарегистрированные для указанного владельца.
+     */
+    removeEventCommands(owner) {
+      if (!_hasValue(owner) || !this._eventCommandsOwners) return false;
+      const ownerKey = String(owner);
+      const ns = this._eventCommandsOwners[ownerKey];
+      if (!ns) return false;
+      $(document).off("." + ns);
+      delete this._eventCommandsOwners[ownerKey];
+      return true;
+    }
+
+    setBoxStatus(newStatus, boxId) {
+      const st = this.getStorage();
+      const boxData = st.getBox(boxId);
+      const el = st.getElements(boxId);
 
       if (!newStatus || newStatus === boxData.status) {
         return false;
@@ -1063,10 +1233,17 @@
           );
       }
 
-      this.emit(xpopupApi.EVENT_BOX_NEW_STATUS, {
-        newStatus: boxData.status,
-        oldStatus: oldStatus,
-      });
+      this.emit(
+        xpopupApi.EVENT_BOX_NEW_STATUS,
+        {
+          newStatus: boxData.status,
+          oldStatus: oldStatus,
+        },
+        {
+          winData: st.getCurrentWindow(boxId !== undefined ? boxId : boxData.id),
+          elements: el,
+        },
+      );
 
       return true;
     }
@@ -1094,17 +1271,20 @@
       return true;
     }
 
-    emit(eventName, data) {
+    emit(eventName, data, context) {
       const hook = eventName.replace(/^xpopup_/, "");
 
-      this.pluginInvokeAll(hook, data);
+      this.pluginInvokeAll(hook, data, context);
 
       if (data) {
-        $(document).trigger(eventName, [this, data]);
+        const args = [this, data];
+        if (context) args.push(context);
+        $(document).trigger(eventName, args);
+      } else if (context) {
+        $(document).trigger(eventName, [this, undefined, context]);
       } else {
         $(document).trigger(eventName, [this]);
       }
-
     }
   })(); ///xpopupApi end
 

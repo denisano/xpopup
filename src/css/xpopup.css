@@ -544,11 +544,6 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
 /* ============================================================
    4.6. LOADER-OUT: скрываем на мобильных и делаем фон темнее
    ============================================================ */
-.b-xpopup-loader_type_out {
-  /* background: rgba(0, 0, 0, 0.3);
-    overflow: visible;   */
-}
-
 .b-xpopup-loader_type_out .b-xpopup-loader__spinner {
   color: #fff; /* для circle/dots/pulse — белый цвет */
 }
@@ -1229,11 +1224,7 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   touch-action: pan-y pinch-zoom;
 }
 
-/* Классы направления листания (обратная совместимость) */
-.b-xpopup_type_image.b-clicked-arrow_left .b-xpopup__content-container,
-.b-xpopup_type_image.b-clicked-arrow_right .b-xpopup__content-container {
-  /* управляется через JS */
-}
+/* Классы направления листания (обратная совместимость) управляются через JS */
 
 /* ============================================================
    9. ZOOM ИЗОБРАЖЕНИЯ

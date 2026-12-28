@@ -1,6 +1,6 @@
 {
   "name": "xpopup",
-  "version": "1.0.0",
+  "version": "4.2.2",
   "private": true,
   "type": "module",
   "description": "jQuery plugin for popups, modal windows and image galleries",

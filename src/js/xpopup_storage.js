@@ -10,6 +10,11 @@
     return String(a) === String(b);
   }
 
+  /** Возвращает true, если значение id/boxId задано (включая 0). */
+  function _hasValue(value) {
+    return value !== undefined && value !== null && value !== "";
+  }
+
   /** Возвращает числовое значение id или null, если значение не числовое. */
   function _toNumericId(value) {
     if (typeof value === "number") {
@@ -81,17 +86,7 @@
       return maxBoxId + 1;
     }
 
-    activateBox(boxId) {
-      if (boxId === "next") {
-        boxId = this.getNextBoxId();
-      }
-      if (typeof boxId === "undefined") {
-        if (typeof this.activeBoxId === "undefined") {
-          boxId = 1;
-        } else {
-          boxId = this.activeBoxId;
-        }
-      }
+    ensureBox(boxId) {
       let box = this.findBoxById(boxId);
       if (!box) {
         box = {
@@ -103,6 +98,21 @@
         };
         this._boxes.push(box);
       }
+      return box;
+    }
+
+    activateBox(boxId) {
+      if (boxId === "next") {
+        boxId = this.getNextBoxId();
+      }
+      if (typeof boxId === "undefined") {
+        if (typeof this.activeBoxId === "undefined") {
+          boxId = 1;
+        } else {
+          boxId = this.activeBoxId;
+        }
+      }
+      const box = this.ensureBox(boxId);
       this.activeBoxId = box.id;
       return this.activeBoxId;
     }
@@ -122,10 +132,12 @@
       return box;
     }
 
-    deleteBox() {
+    deleteBox(boxId) {
       if (xpopupApi.isDebug()) console.debug("XpopupStorage.deleteBox called");
 
-      const boxIndex = this.findBoxIndex(this.activeBoxId);
+      const targetBoxId =
+        typeof boxId === "undefined" ? this.activeBoxId : boxId;
+      const boxIndex = this.findBoxIndex(targetBoxId);
       if (boxIndex !== -1) {
         const box = this._boxes[boxIndex];
         // Удаляем бокс из массива. Важно: после splice индексы сдвигаются,
@@ -138,10 +150,12 @@
         }
 
         if (this._boxes.length > 0) {
-          const prevBox = this._boxes[this._boxes.length - 1];
-          this.activeBoxId = prevBox.id;
+          if (_isSameId(this.activeBoxId, box.id)) {
+            const prevBox = this._boxes[this._boxes.length - 1];
+            this.activeBoxId = prevBox.id;
+          }
         } else {
-          this.activeBoxId = 1;
+          this.activeBoxId = undefined;
         }
       }
     }
@@ -221,8 +235,8 @@
       if (id === -1 || id === "-1") {
         const winData = this.getBoxWindow(null, boxId);
         id = winData ? winData.parentId : null;
-      } else {
-        id = id || this.getBox(boxId).curWindowId;
+      } else if (!_hasValue(id)) {
+        id = this.getBox(boxId).curWindowId;
       }
       const win = this.findBoxWindows({ id: id }, boxId)[0];
       return win;
@@ -280,8 +294,7 @@
     }
 
     findBoxWindows(filters, boxId) {
-      filters = filters || {};
-      filters.boxId = this.getBox(boxId).id;
+      filters = { ...(filters || {}), boxId: this.getBox(boxId).id };
       return this.findWindows(filters, boxId);
     }
 
@@ -293,10 +306,13 @@
 
       const matched = [];
       box.windows.forEach(function (item) {
-        if (filters.id && !_isSameId(item.id, filters.id)) {
+        if (_hasValue(filters.id) && !_isSameId(item.id, filters.id)) {
           return;
         }
-        if (filters.parentId && !_isSameId(item.parentId, filters.parentId)) {
+        if (
+          _hasValue(filters.parentId) &&
+          !_isSameId(item.parentId, filters.parentId)
+        ) {
           return;
         }
 
@@ -317,8 +333,21 @@
       return null;
     }
 
-    addWindowToBox(winData) {
-      const box = this.getBox();
+    addWindowToBox(winData, boxId) {
+      let targetBoxId = boxId;
+      if (!_hasValue(targetBoxId)) {
+        if (_hasValue(winData.boxId)) {
+          targetBoxId = winData.boxId;
+        } else if (_hasValue(this.activeBoxId)) {
+          targetBoxId = this.activeBoxId;
+        } else {
+          targetBoxId = 1;
+        }
+      }
+      const box = this.ensureBox(targetBoxId);
+      if (!_hasValue(this.activeBoxId)) {
+        this.activeBoxId = box.id;
+      }
 
       //Разберёмся с boxId. Важно, чтобы оно совпадало с box.id.
       if (!_isSameId(winData.boxId, box.id)) {
@@ -328,9 +357,12 @@
           winData.autoDetectedOptions = { boxId: box.id };
         }
       }
+      if (!winData.opts) {
+        winData.opts = {};
+      }
       winData.boxId = winData.opts.boxId = box.id;
 
-      const prevWinData = this.getCurrentWindow();
+      const prevWinData = this.getCurrentWindow(box.id);
       if (prevWinData && prevWinData.opts.canBeParent) {
         winData.parentId = prevWinData.id;
       }
@@ -339,13 +371,13 @@
       let isPlaceholderReplacement = false;
       if (winData.initialState) {
         //если текущее окно = loading, то найдём его, что произвести заменю на окно с новым состоянием
-        index = this.getWindowIndex(winData.initialState.id);
+        index = this.getWindowIndex(winData.initialState.id, box.id);
         isPlaceholderReplacement = index !== -1;
         delete winData.initialState;
       }
       if (index < 0) {
-        if (winData.id) {
-          index = this.getWindowIndex(winData.id);
+        if (_hasValue(winData.id)) {
+          index = this.getWindowIndex(winData.id, box.id);
         }
       }
 
@@ -376,9 +408,14 @@
       return winData.id;
     }
 
-    removeWindowFromBox(id) {
-      const box = this.getBox();
-      const index = this.getWindowIndex(id);
+    removeWindowFromBox(id, boxId) {
+      const box = this.getBox(boxId);
+      let index = -1;
+      if (Array.isArray(box.windows)) {
+        index = box.windows.findIndex(function (item) {
+          return _isSameId(item.id, id);
+        });
+      }
 
       if (index !== -1) {
         const winData = box.windows[index];
@@ -386,8 +423,13 @@
         box.windows.splice(index, 1);
       }
 
-      if (box.windows.length === 0) {
-        this.deleteBox();
+      if (
+        box.windows &&
+        box.windows.length === 0 &&
+        box.id !== undefined &&
+        box.id !== null
+      ) {
+        this.deleteBox(box.id);
       }
       return index;
     }

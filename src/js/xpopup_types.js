@@ -9,9 +9,21 @@
    * @param {object} winData данные окна
    * @param {CallableFunction} callback коллбэк, который необходимо выполнить
    */
+  function _windowBoxKey(winData) {
+    const boxId =
+      winData && winData.boxId !== undefined && winData.boxId !== null
+        ? winData.boxId
+        : "active";
+    return String(boxId) + ":" + String(winData && winData.id);
+  }
+
+  function _hasValue(value) {
+    return value !== undefined && value !== null && value !== "";
+  }
+
   function _callFetchAndBuildCallback(winData, callback) {
     const delay = winData.opts.minLoadingTimeout;
-    const delayedActionId = "fetchAndBuildContent_" + winData.id; // -> "fetchAndBuildContent_image-lite-n19-ck215-cv103"
+    const delayedActionId = "fetchAndBuildContent_" + _windowBoxKey(winData);
     if (delay) {
       xpopupApi.callDelayed(
         delayedActionId,
@@ -66,10 +78,14 @@
     /**
      * Handler of event 'window_loading'
      */
-    onWindowLoading() {
+    onWindowLoading(ctx) {
       const winCtrl = this.getWindowCtrl();
       if (winCtrl) {
-        winCtrl.setWindowStatus("loading");
+        winCtrl.setWindowStatus(
+          "loading",
+          null,
+          ctx && ctx.winData ? ctx.winData.boxId : undefined,
+        );
       }
     }
 
@@ -103,10 +119,10 @@
       }
     }
 
-    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent) {
+    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent, boxId) {
       const plugin = this;
       const st = plugin.getStorage();
-      const winData = st.getBoxNewWindow();
+      const winData = st.getBoxNewWindow(boxId);
 
       //Сформируем объект с POST-параметрами, если они были переданы в виде аттрибута data-post="param1=value1&param2=value2"
       let reqData = xpopupUtils.extractDataPostParams(winData.triggerEl);
@@ -215,8 +231,8 @@
     }
 
     _putDetachedElementsBack(elements, winData) {
-      if (!winData || !winData.id) return;
-      const winId = winData.id;
+      if (!winData || !_hasValue(winData.id)) return;
+      const winId = _windowBoxKey(winData);
       const detachedElementData = this.detachedElementsData[winId];
       if (xpopupApi.isDebug())
         console.debug(
@@ -302,11 +318,11 @@
       }
     }
 
-    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent) {
+    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent, boxId) {
       const plugin = this;
       const st = this.getStorage();
-      const winData = st.getBoxNewWindow();
-      const elements = st.getElements();
+      const winData = st.getBoxNewWindow(boxId);
+      const elements = st.getElements(boxId);
 
       if (xpopupApi.isDebug())
         console.debug(
@@ -319,7 +335,8 @@
           //Ключ уникален для каждого окна: с общим ключом второй открываемый
           //окно-загрузчик отменяло бы отложенный fetch первого, и первое окно
           //навсегда оставалось бы в состоянии загрузки.
-          "XpopupInlineContent._fetchAndBuildContent_" + winData.id,
+          "XpopupInlineContent._fetchAndBuildContent_" +
+            _windowBoxKey(winData),
           function () {
             if (isFetchCurrent && !isFetchCurrent()) return;
             plugin._fetchAndBuildContent(
@@ -383,15 +400,19 @@
         // в удаляемый DOM и потеряется на странице.
         if ($el.length) {
           const elNode = $el[0];
-          Object.keys(this.detachedElementsData).forEach((storedId) => {
-            if (storedId === winData.id) return;
-            const stored = this.detachedElementsData[storedId];
+          const currentKey = _windowBoxKey(winData);
+          Object.keys(this.detachedElementsData).forEach((storedKey) => {
+            if (storedKey === currentKey) return;
+            const stored = this.detachedElementsData[storedKey];
             if (
               stored &&
               stored.$detachedElement &&
               stored.$detachedElement[0] === elNode
             ) {
-              this._putDetachedElementsBack(null, { id: storedId });
+              this._putDetachedElementsBack(null, {
+                id: stored.winId,
+                boxId: stored.boxId,
+              });
             }
           });
         }
@@ -444,7 +465,10 @@
         // сохраняется в нём же), а вызов с одним аргументом ничего не обновлял.
 
         if (detachedElementData.$detachedElement) {
-          this.detachedElementsData[winData.id] = detachedElementData;
+          detachedElementData.winId = winData.id;
+          detachedElementData.boxId = winData.boxId;
+          this.detachedElementsData[_windowBoxKey(winData)] =
+            detachedElementData;
         }
       } else {
         //Элемент не найден - показываем ошибку
@@ -514,7 +538,7 @@
     onWindowDisposeBefore(ctx) {
       const st = this.getStorage();
       const winData = (ctx && ctx.winData) || st.getCurrentWindow();
-      const newWinData = st.getBoxNewWindow();
+      const newWinData = st.getBoxNewWindow(winData && winData.boxId);
       const gallery = xpopupApi.pluginGet("gallery");
 
       // Останавливаем фоновую предзагрузку галереи и освобождаем кэш
@@ -590,9 +614,9 @@
       // очищаются в disposeContent()/onWindowDisposeBefore() при закрытии окна.
     }
 
-    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent) {
+    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent, boxId) {
       const st = this.getStorage();
-      const winData = st.getBoxNewWindow();
+      const winData = st.getBoxNewWindow(boxId);
 
       const imgSrc = winData.opts.content;
       const img = document.createElement("img");
@@ -805,10 +829,10 @@
       }
     }
 
-    fetchAndBuildContent(successCallback, errorCallback) {
+    fetchAndBuildContent(successCallback, errorCallback, isFetchCurrent, boxId) {
       const plugin = this;
       const st = plugin.getStorage();
-      const winData = st.getBoxNewWindow();
+      const winData = st.getBoxNewWindow(boxId);
 
       if (!winData.opts.content && winData.triggerEl) {
         winData.opts.content = winData.triggerEl.getAttribute("href");

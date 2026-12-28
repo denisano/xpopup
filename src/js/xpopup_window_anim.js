@@ -24,10 +24,14 @@
      * @returns {Promise|null} - Promise, который резолвится после завершения анимации,
      *                           или null, если анимация отключена
      */
-    _updateBoxAnimation(animationType) {
+    _updateBoxAnimation(animationType, elArg, winDataArg) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
+      const winData =
+        winDataArg || st.getCurrentWindow(el && el._boxId);
+      const boxData = winData
+        ? st.getBox(winData.boxId)
+        : st.getBox(el && el._boxId);
 
       // На закрытии прежняя анимация (например, ещё идущее открытие) должна
       // быть остановлена, даже если новая анимация отключена или недоступна.
@@ -47,7 +51,7 @@
       // Анимация открытия нужна только при первом открытии этого бокса
       // (статус 'opening'). При update/цепочке/«Назад» бокс уже 'opened'.
       // Проверяем именно текущий бокс, чтобы независимые боксы анимировались.
-      if (animationType === "box-open" && st.getBox().status !== "opening") {
+      if (animationType === "box-open" && boxData.status !== "opening") {
         return null;
       }
 
@@ -201,8 +205,13 @@
         const win = this;
         animation.finished.then(
           function () {
-            if (xpopupApi.getStorage().getElements() !== el) return;
-            win._refreshImageZoom();
+            const currentBoxId =
+              winData && winData.boxId !== undefined
+                ? winData.boxId
+                : el._boxId;
+            if (xpopupApi.getStorage().getElements(currentBoxId) !== el)
+              return;
+            win._refreshImageZoom(el);
           },
           function () {
             /* анимация отменена */
@@ -220,17 +229,21 @@
      * @param {string} animationType - 'box-open' или 'box-close'
      * @returns {Promise|null}
      */
-    _updateBgAnimation(animationType) {
+    _updateBgAnimation(animationType, elArg, winDataArg) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
+      const winData =
+        winDataArg || st.getCurrentWindow(el && el._boxId);
+      const boxData = winData
+        ? st.getBox(winData.boxId)
+        : st.getBox(el && el._boxId);
 
       if (!winData || !el.$bg) {
         return null;
       }
 
       // Анимация открытия нужна только при первом открытии текущего бокса
-      if (animationType === "box-open" && st.getBox().status !== "opening") {
+      if (animationType === "box-open" && boxData.status !== "opening") {
         return null;
       }
 

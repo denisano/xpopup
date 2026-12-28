@@ -6,11 +6,12 @@
   // Mixin контроллера окна: построение шапки и подвала.
   // Методы подключаются к XpopupWindowCtrl.prototype в xpopup_window_ctrl.js.
   mixins.window_ui = {
-    _buildHeader($headerContainer, calcMode) {
+    _buildHeader($headerContainer, calcMode, winDataArg, elArg) {
       const win = this;
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
+      const winData =
+        winDataArg || st.getCurrentWindow(el && el._boxId);
       const type = winData.opts.type;
 
       let hasHeader = false;
@@ -81,7 +82,12 @@
               "</div>";
             headerClasses += " b-xpopup__header_has-icon";
           }
-          if (winData.opts.backBtn && winData.parentId) {
+          if (
+            winData.opts.backBtn &&
+            winData.parentId !== undefined &&
+            winData.parentId !== null &&
+            winData.parentId !== ""
+          ) {
             const iconTitle = xpopupApi.t("Label__Back", null, winData);
 
             headerBack =
@@ -103,16 +109,32 @@
           ) {
             const iconTitle = xpopupApi.t("Label__Actions", null, winData);
 
+            // DOM id меню должен быть уникальным между боксами: одинаковые
+            // window.id в разных боксах не должны давать дубли id в документе.
+            // Для одиночного бокса сохраняем прежний формат id.
+            const baseMenuId = "xpopup-header-actions-items-" + winData.id;
+            let menuId = baseMenuId;
+            const existingMenu = document.getElementById(baseMenuId);
+            if (
+              existingMenu &&
+              (!el.$box ||
+                !el.$box[0] ||
+                !el.$box[0].contains(existingMenu))
+            ) {
+              menuId = baseMenuId + "-box-" + winData.boxId;
+              let suffix = 2;
+              while (document.getElementById(menuId)) {
+                menuId = baseMenuId + "-box-" + winData.boxId + "-" + suffix++;
+              }
+            }
+
             $headerActions = $("<div class='b-xpopup__header-actions'></div>");
 
             const $toggler = $(
               "<div class='b-xpopup__header-actions-toggler' role='button' tabindex='0' aria-haspopup='true' aria-expanded='false'></div>",
             )
               .attr("aria-label", iconTitle)
-              .attr(
-                "aria-controls",
-                "xpopup-header-actions-items-" + winData.id,
-              )
+              .attr("aria-controls", menuId)
               .append(
                 "<span class='b-xpopup-ico b-xpopup-ico_actions'></span>",
               )
@@ -124,7 +146,7 @@
 
             const $items = $(
               "<div class='b-xpopup__header-actions-items'></div>",
-            ).attr("id", "xpopup-header-actions-items-" + winData.id);
+            ).attr("id", menuId);
             const $list = $(
               "<ul class='b-xpopup__header-actions-list'></ul>",
             ).appendTo($items);
@@ -268,7 +290,7 @@
                 .closest(".b-xpopup__box")
                 .toggleClass("b-xpopup_has-header-actions-open", willOpen);
               if (willOpen) {
-                win._positionHeaderActions();
+                win._positionHeaderActions(el);
               }
             });
 
@@ -385,9 +407,9 @@
      * в пределах viewport и ограничивает высоту с внутренней прокруткой.
      * При нулевой геометрии (jsdom, скрытый layout) ничего не меняет.
      */
-    _positionHeaderActions() {
+    _positionHeaderActions(elArg) {
       const st = this.getStorage();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
       if (!el || !el.$box || !el.$box.length) return;
 
       const $actions = el.$box.find(".b-xpopup__header-actions");
@@ -579,7 +601,7 @@
 
     _buildHeaderActionContext(winData, action, index, $link, event) {
       const win = this;
-      const el = this.getStorage().getElements();
+      const el = this.getStorage().getElements(winData.boxId);
       const key = this._headerActionKey(action, index);
       const actionRef =
         action.id !== undefined && action.id !== null && action.id !== ""
@@ -591,18 +613,28 @@
         actionIndex: index,
         actionKey: key,
         windowId: winData.id,
+        boxId: winData.boxId,
         winData: winData,
         event: event,
         $link: $link,
         $item: $link.closest(".b-xpopup__header-action"),
         $menu: $link.closest(".b-xpopup__header-actions-items"),
-        $box: el.$box,
+        $box: el && el.$box,
         request: null,
         updateAction(patch) {
-          return xpopupApi.updateHeaderAction(actionRef, patch, winData.id);
+          return xpopupApi.updateHeaderAction(
+            actionRef,
+            patch,
+            winData.id,
+            winData.boxId,
+          );
         },
         updateActions(actions) {
-          return xpopupApi.updateHeaderActions(actions, winData.id);
+          return xpopupApi.updateHeaderActions(
+            actions,
+            winData.id,
+            winData.boxId,
+          );
         },
         setBusy(busy) {
           win._setHeaderActionBusy(winData, action, index, !!busy, $link);
@@ -729,17 +761,21 @@
       return ctx.request;
     },
 
-    _buildFooter(appendTo) {
+    _buildFooter(appendTo, winDataArg, elArg) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
+      const winData =
+        winDataArg || st.getCurrentWindow(el && el._boxId);
 
       // Старый футер удаляет disposeContent(); подстрахуемся и очистим
       // контейнер явно, чтобы футеры не накапливались при пропущенном dispose.
       $(appendTo).children(".b-xpopup__footer").remove();
       el.$footer = null;
 
-      if (winData.opts.footerActions && !winData.opts.footerHide) {
+      if (
+        Array.isArray(winData.opts.footerActions) &&
+        !winData.opts.footerHide
+      ) {
         const $footer = $("<div>").addClass("b-xpopup__footer");
 
         // Добавляем кастомные классы футера, если переданы
@@ -756,6 +792,7 @@
 
         // Распределяем кнопки по группам
         winData.opts.footerActions.forEach(function (item) {
+          if (!item || typeof item !== "object") return;
           const position = item.position || "right"; // по умолчанию right
           if (!groups[position]) {
             groups[position] = [];
@@ -781,35 +818,38 @@
             const $action = $("<a>");
             $action.addClass("b-xpopup__footer-action");
 
-            // Обработка xtype: 'close' — создаём кнопку закрытия
-            if (typeof item.xtype === "string") {
-              if (item.xtype === "close") {
-                item.href = "javascript:void(0);";
-                $action.addClass("b-xpopup-action b-xpopup-action_type_close");
-                if (!item.text) {
-                  const iconTitle = xpopupApi.t("Label__Close", null, winData);
+            const isCloseAction = item.xtype === "close";
+            let href = item.href;
+            let text = item.text;
+            let classes = item.classes;
 
-                  item.text = iconTitle;
-                }
-                if (!item.classes) {
-                  $action.addClass("btn btn-default");
-                }
+            // Обработка xtype: 'close' — создаём кнопку закрытия.
+            // Не изменяем объект item: он принадлежит вызывающему коду и может
+            // переиспользоваться при повторном рендере/открытии окна.
+            if (typeof item.xtype === "string" && isCloseAction) {
+              href = "javascript:void(0);";
+              $action.addClass("b-xpopup-action b-xpopup-action_type_close");
+              if (!text) {
+                text = xpopupApi.t("Label__Close", null, winData);
+              }
+              if (!classes) {
+                $action.addClass("btn btn-default");
               }
             }
 
             // Применяем CSS-классы
-            if (typeof item.classes === "string") {
-              $action.addClass(item.classes);
+            if (typeof classes === "string") {
+              $action.addClass(classes);
             }
 
             // Применяем href
-            if (typeof item.href === "string") {
-              $action.attr("href", item.href);
+            if (typeof href === "string") {
+              $action.attr("href", href);
             }
 
             // Применяем текст
-            if (typeof item.text === "string") {
-              $action.text(item.text);
+            if (typeof text === "string") {
+              $action.text(text);
             }
 
             // Применяем data-атрибуты

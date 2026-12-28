@@ -377,7 +377,7 @@
             }
             const gallery = xpopupApi.pluginGet("gallery");
             if (gallery && typeof gallery.go === "function") {
-              gallery.go(type);
+              gallery.go(type, winData.boxId);
             }
           });
         } else {
@@ -1141,10 +1141,12 @@
      * или завершился ошибкой); иначе кадр ставится в очередь загрузки,
      * а текущий остаётся на месте.
      */
-    go(direction) {
+    go(direction, boxId) {
       const st = xpopupApi.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const winData = st.getCurrentWindow(boxId);
+      const el = winData
+        ? st.getElements(winData.boxId)
+        : st.getElements(boxId);
       const state = el && el._galleryScene;
       if (!state || state.winData !== winData) return false;
       this._clearWheelPending(state);
@@ -1463,7 +1465,10 @@
     _onWheel(state, e) {
       if (!state.el || state.el._galleryScene !== state) return;
       const winData = state.winData;
-      if (!winData || xpopupApi.getStorage().getCurrentWindow() !== winData)
+      if (
+        !winData ||
+        xpopupApi.getStorage().getCurrentWindow(winData.boxId) !== winData
+      )
         return;
       if (!_isOnlyImageSource(winData)) return;
       const meta = winData._gallery;
@@ -1616,7 +1621,9 @@
         }
         return;
       }
-      const current = xpopupApi.getStorage().getCurrentWindow();
+      const current = xpopupApi
+        .getStorage()
+        .getCurrentWindow(state.winData && state.winData.boxId);
       if (!current || current !== state.winData) return;
       if (!_isOnlyImageSource(state.winData)) return;
       if (e.isPrimary === false) return;
@@ -1923,7 +1930,11 @@
 
     /** Подключает сцену и обработчики к отрендеренному контенту image-окна. */
     attach(winData, el) {
-      el = el || xpopupApi.getStorage().getElements();
+      el =
+        el ||
+        xpopupApi
+          .getStorage()
+          .getElements(winData && winData.boxId !== undefined ? winData.boxId : undefined);
       if (!el || !el.$box || !el.$box.length || !el.$box[0]) return;
       this.detach(null, el);
 
@@ -2042,7 +2053,13 @@
 
     /** Снимает сцену и обработчики (не очищая кэш). */
     detach(winData, el) {
-      el = el || xpopupApi.getStorage().getElements();
+      el =
+        el ||
+        xpopupApi
+          .getStorage()
+          .getElements(
+            winData && winData.boxId !== undefined ? winData.boxId : undefined,
+          );
       const state = el && el._galleryScene;
       if (!state) return;
       if (winData && state.winData && state.winData !== winData) return;

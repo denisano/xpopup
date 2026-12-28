@@ -181,31 +181,89 @@ test("isPhone/isTablet are recomputed after viewport changes", () => {
   assert.equal(utils.isTablet(), false);
 });
 
-test("isScrollbarOverlay does not cache measurements", () => {
+test("isScrollbarOverlay detects platform without creating DOM layout", () => {
   const { window } = createEnv({ scripts: CORE_SCRIPTS });
   const utils = window.XPopup.getUtils();
-  const proto = window.HTMLElement.prototype;
-
-  let offsetWidth = 100;
-  let clientWidth = 85;
-  Object.defineProperty(proto, "offsetWidth", {
+  let createCalls = 0;
+  const originalCreateElement = window.document.createElement.bind(
+    window.document,
+  );
+  window.document.createElement = function (...args) {
+    createCalls++;
+    return originalCreateElement(...args);
+  };
+  Object.defineProperty(window.HTMLElement.prototype, "offsetWidth", {
     get() {
-      return offsetWidth;
+      throw new Error("layout measurement must not be used");
     },
     configurable: true,
   });
-  Object.defineProperty(proto, "clientWidth", {
-    get() {
-      return clientWidth;
+
+  const cases = [
+    {
+      name: "Windows",
+      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36",
+      platform: "Win32",
+      touch: 0,
+      expected: false,
     },
-    configurable: true,
-  });
+    {
+      name: "Linux",
+      ua: "Mozilla/5.0 (X11; Linux x86_64) Chrome/120.0 Safari/537.36",
+      platform: "Linux x86_64",
+      touch: 0,
+      expected: false,
+    },
+    {
+      name: "macOS",
+      ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15",
+      platform: "MacIntel",
+      touch: 0,
+      expected: true,
+    },
+    {
+      name: "iOS",
+      ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148",
+      platform: "iPhone",
+      touch: 5,
+      expected: true,
+    },
+    {
+      name: "Android",
+      ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36",
+      platform: "Linux armv8l",
+      touch: 5,
+      expected: true,
+    },
+    {
+      name: "Unknown",
+      ua: "CustomBrowser/1.0",
+      platform: "",
+      touch: 0,
+      expected: true,
+    },
+  ];
 
-  assert.equal(utils.isScrollbarOverlay(), false);
-
-  offsetWidth = 100;
-  clientWidth = 100;
-  assert.equal(utils.isScrollbarOverlay(), true);
+  for (const item of cases) {
+    Object.defineProperty(window.navigator, "userAgent", {
+      value: item.ua,
+      configurable: true,
+    });
+    Object.defineProperty(window.navigator, "platform", {
+      value: item.platform,
+      configurable: true,
+    });
+    Object.defineProperty(window.navigator, "maxTouchPoints", {
+      value: item.touch,
+      configurable: true,
+    });
+    Object.defineProperty(window.navigator, "userAgentData", {
+      value: undefined,
+      configurable: true,
+    });
+    assert.equal(utils.isScrollbarOverlay(), item.expected, item.name);
+  }
+  assert.equal(createCalls, 0);
 });
 
 test("missing plugins are handled safely without TypeErrors", () => {
@@ -4962,4 +5020,867 @@ test("header theme CSS variables are exposed without changing skin defaults", ()
     );
     assert.match(skinsCss, ruleRe, "skin applies header vars: " + name);
   }
+});
+
+test("loaderPlaceholder restores source and clones without duplicate ids or events", async () => {
+  const { window, $ } = createEnv({
+    body: `
+      <div id="skeleton" style="display:flex">
+        <div id="skeleton-inner" class="skeleton-inner">
+          <button id="skeleton-btn" type="button">Skeleton</button>
+        </div>
+      </div>
+    `,
+  });
+  const doc = window.document;
+  const source = doc.getElementById("skeleton");
+  const sourceBtn = doc.getElementById("skeleton-btn");
+  let sourceClicks = 0;
+  $(sourceBtn).on("click", () => {
+    sourceClicks++;
+  });
+
+  window.XPopup.open({
+    type: "inline",
+    loaderPlaceholder: "#skeleton",
+    minLoadingTimeout: 50,
+    content: "<div class='placeholder-real'>Real content</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+
+  assert.equal(source.style.display, "none");
+  assert.equal(doc.querySelectorAll(".b-xpopup-loader-placeholder").length, 1);
+  // Клон не должен дублировать id исходной заглушки.
+  assert.equal(doc.querySelectorAll("#skeleton-inner").length, 1);
+  assert.equal(doc.querySelectorAll("#skeleton-btn").length, 1);
+  const clonedBtn = doc.querySelector(
+    ".b-xpopup-loader-placeholder button",
+  );
+  assert.ok(clonedBtn);
+  $(clonedBtn).trigger("click");
+  assert.equal(sourceClicks, 0, "clone must not inherit source event handlers");
+
+  window.XPopup.close();
+  await wait(10);
+
+  assert.equal(source.style.display, "flex", "source visibility should be restored");
+  assert.equal(doc.querySelectorAll(".b-xpopup-loader-placeholder").length, 0);
+});
+
+test("rebuild and delayed render target their own box, not the active one", async () => {
+  const { window } = createEnv({
+    body: `<div id="delayed-box1" style="display:none"><div class="box1-body">Box one</div></div>`,
+  });
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const doc = window.document;
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  const win1 = api.open({
+    ...base,
+    boxId: 1,
+    content: "#delayed-box1",
+    minLoadingTimeout: 30,
+    headerCaption: "Box 1",
+  });
+  api.open({
+    ...base,
+    boxId: 2,
+    content: "<div class='box2-body'>Box two</div>",
+    headerCaption: "Box 2",
+  });
+  assert.equal(st.activeBoxId, 2);
+
+  await wait(70);
+
+  const box1 = doc.querySelector(".b-xpopup__box_box-id_1");
+  const box2 = doc.querySelector(".b-xpopup__box_box-id_2");
+  assert.ok(box1 && box2);
+  assert.ok(box1.querySelector(".box1-body"));
+  assert.ok(box2.querySelector(".box2-body"));
+  assert.equal(st._boxes.length, 2);
+  assert.equal(st.activeBoxId, 2, "background render must not change active box");
+  assert.equal(st.getCurrentWindow(1).opts.headerCaption, "Box 1");
+  assert.equal(st.getCurrentWindow(2).opts.headerCaption, "Box 2");
+  assert.equal(st.getCurrentWindow(1).id, win1);
+
+  // Прямая пересборка неактивного бокса не должна удалять активный бокс.
+  api.getWindowCtrl()._buildBoxElements(st.getCurrentWindow(1));
+  assert.equal(st._boxes.length, 2);
+  assert.equal(st.activeBoxId, 2);
+  assert.ok(
+    doc.querySelector(".b-xpopup__box_box-id_2 .box2-body"),
+    "active box DOM must stay intact",
+  );
+  assert.ok(
+    doc.querySelector(".b-xpopup__box_box-id_1 .box1-body"),
+    "rebuilt box should keep its content",
+  );
+
+  api.close();
+});
+
+test("window dispose events wrap cleanup and disposeContent in close() and closeWindow()", async () => {
+  const { window, $ } = createEnv({
+    body: `
+      <div id="dispose-source" style="display:none"><div class="dispose-body">Dispose me</div></div>
+      <div id="dispose-parent" style="display:none"><div class="dispose-parent-body">Parent</div></div>
+    `,
+  });
+  const api = window.XPopup;
+  const doc = window.document;
+  const calls = [];
+
+  const inline = api.pluginGet("content_type.inline");
+  const originalDispose = inline.disposeContent.bind(inline);
+  inline.disposeContent = function (winData, el) {
+    calls.push("disposeContent");
+    return originalDispose(winData, el);
+  };
+  api.registerPlugin("custom.dispose_probe", {
+    onWindowDisposeBefore() {
+      calls.push("hookBefore");
+    },
+    onWindowDisposeAfter() {
+      calls.push("hookAfter");
+    },
+  });
+  $(doc).on("xpopup_window_dispose_before", () => calls.push("before"));
+  $(doc).on("xpopup_window_dispose_after", () => calls.push("after"));
+
+  api.open({
+    type: "inline",
+    content: "#dispose-source",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  api.close("box");
+  await wait(10);
+  assert.deepEqual(calls, [
+    "hookBefore",
+    "before",
+    "disposeContent",
+    "hookAfter",
+    "after",
+  ]);
+
+  calls.length = 0;
+  api.open({
+    type: "inline",
+    content: "#dispose-parent",
+    headerCaption: "Parent",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  api.open({
+    type: "inline",
+    html: "<div class='dispose-child'>Child</div>",
+    headerCaption: "Child",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  calls.length = 0;
+  api.close("win");
+  await wait(10);
+  assert.deepEqual(calls.slice(0, 5), [
+    "hookBefore",
+    "before",
+    "disposeContent",
+    "hookAfter",
+    "after",
+  ]);
+  api.close();
+});
+
+test("same explicit window id in independent boxes stays isolated", async () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const doc = window.document;
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  const first = api.open({
+    ...base,
+    id: "shared-window",
+    boxId: 1,
+    html: "<div class='shared-one'>One</div>",
+    headerCaption: "One",
+    headerActions: [{ id: "one", title: "One menu", url: "#one" }],
+  });
+  const second = api.open({
+    ...base,
+    id: "shared-window",
+    boxId: 2,
+    html: "<div class='shared-two'>Two</div>",
+    headerCaption: "Two",
+    headerActions: [{ id: "two", title: "Two menu", url: "#two" }],
+  });
+
+  assert.equal(first, "shared-window");
+  assert.equal(second, "shared-window");
+  assert.equal(st._boxes.length, 2);
+  assert.equal(api.getWindow("shared-window", 1).opts.headerCaption, "One");
+  assert.equal(api.getWindow("shared-window", 2).opts.headerCaption, "Two");
+  assert.equal(st.getCurrentWindow(2).opts.headerCaption, "Two");
+
+  const box1 = doc.querySelector(".b-xpopup__box_box-id_1");
+  const box2 = doc.querySelector(".b-xpopup__box_box-id_2");
+  const menu1 = box1.querySelector(".b-xpopup__header-actions-items");
+  const menu2 = box2.querySelector(".b-xpopup__header-actions-items");
+  assert.ok(menu1 && menu2);
+  assert.notEqual(menu1.id, menu2.id, "DOM ids must be unique across boxes");
+  assert.equal(
+    box1
+      .querySelector(".b-xpopup__header-actions-toggler")
+      .getAttribute("aria-controls"),
+    menu1.id,
+  );
+  assert.equal(
+    box2
+      .querySelector(".b-xpopup__header-actions-toggler")
+      .getAttribute("aria-controls"),
+    menu2.id,
+  );
+
+  // Обновление фонового окна с тем же id не должно перерисовывать активный бокс.
+  api.update({ headerCaption: "One updated" }, "shared-window", 1);
+  assert.equal(
+    api.getWindow("shared-window", 1).opts.headerCaption,
+    "One updated",
+  );
+  assert.equal(
+    box2.querySelector(".b-xpopup__header-caption").textContent.trim(),
+    "Two",
+  );
+  assert.equal(
+    box1.querySelector(".b-xpopup__header-caption").textContent.trim(),
+    "One",
+  );
+
+  // Повторное открытие из другого бокса выбирает окно нужного бокса.
+  api.open({ id: "shared-window", boxId: 1 });
+  assert.equal(st.activeBoxId, 1);
+  assert.equal(
+    doc
+      .querySelector(".b-xpopup__box_box-id_1 .b-xpopup__header-caption")
+      .textContent.trim(),
+    "One updated",
+  );
+
+  api.close();
+});
+
+test("boxId: 'next' starts from 1 again after all boxes are closed", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  api.open({ ...base, boxId: "next", html: "<div>First box</div>" });
+  assert.equal(st.activeBoxId, 1);
+  api.close();
+  assert.equal(api.isOpen(), false);
+  assert.equal(st._boxes.length, 0);
+  assert.equal(st.activeBoxId, undefined);
+
+  api.open({ ...base, boxId: "next", html: "<div>Second box</div>" });
+  assert.equal(st.activeBoxId, 1);
+  assert.deepEqual(
+    Array.from(st._boxes, (box) => box.id),
+    [1],
+  );
+  assert.equal(api.getCurrentWindow().boxId, 1);
+  assert.equal(api.getCurrentWindow().opts.boxId, 1);
+  api.close();
+});
+
+test("autorun reads only data-xpopup-* attributes from trigger", () => {
+  const { window, $ } = createEnv({
+    body: `
+      <a id="autorun-only-xpopup" href="#autorun-inline" data-xpopup-open
+         data-xpopup-type="inline"
+         data-xpopup-header-caption="Only xpopup"
+         data-xpopup-box-animation="false"
+         data-xpopup-bg-animation="false"
+         data-xpopup-resize-animation="false"
+         data-track-id="abc"
+         data-analytics-label="nope"
+         data-foo="bar">Open</a>
+      <div id="autorun-inline" style="display:none">Inline content</div>
+    `,
+    scripts: [...FULL_SCRIPTS, "xpopup_autorun.js"],
+  });
+
+  $("#autorun-only-xpopup").trigger("click");
+  const winData = window.XPopup.getCurrentWindow();
+  assert.ok(winData);
+  assert.equal(winData.opts.headerCaption, "Only xpopup");
+  assert.equal(winData.triggerOptions.trackId, undefined);
+  assert.equal(winData.triggerOptions.analyticsLabel, undefined);
+  assert.equal(winData.triggerOptions.foo, undefined);
+  assert.equal(winData.opts.trackId, undefined);
+  assert.equal(winData.opts.analyticsLabel, undefined);
+  assert.equal(winData.opts.foo, undefined);
+  window.XPopup.close();
+});
+
+test("parseJson returns an error result for malformed JSON and utils tolerate malformed data-post", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const utils = window.XPopup.getUtils();
+
+  const malformed = utils.parseJson('{"broken":');
+  assert.equal(malformed.status, 0);
+  assert.equal(typeof malformed.data, "string");
+  assert.ok(malformed.data.length > 0);
+
+  const parsed = utils.parseJson('{"ok":true}');
+  assert.equal(parsed.ok, true);
+  assert.equal(utils.parseJson(null), null);
+  const nonString = { raw: true };
+  assert.equal(utils.parseJson(nonString), nonString);
+  assert.equal(utils.parseJson("plain text"), "plain text");
+
+  window.document.body.innerHTML =
+    '<a id="post-link" data-post="a=1&bad=%E0%A4%A&good=%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82"></a>';
+  const params = utils.extractDataPostParams(
+    window.document.getElementById("post-link"),
+  );
+  assert.equal(params.a, "1");
+  assert.equal(params.bad, "%E0%A4%A");
+  assert.equal(params.good, "привет");
+});
+
+test("malformed string actions and eventsCommands are ignored without crashing", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const calls = [];
+  const originalAddEventCommands = api.addEventCommands.bind(api);
+  api.addEventCommands = (eventName, commands) => {
+    calls.push({ eventName, commands });
+    return originalAddEventCommands(eventName, commands);
+  };
+
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  const id = api.open({
+    ...base,
+    headerCaption: "Malformed",
+    headerActions: '{"broken":',
+    footerActions: '{"broken":',
+    eventsCommands: '{"broken":',
+    html: "<div>Malformed options</div>",
+  });
+  assert.equal(typeof id, "string");
+  assert.equal(calls.length, 0);
+  assert.equal(window.document.querySelector(".b-xpopup__header-actions"), null);
+  assert.equal(window.document.querySelector(".b-xpopup__footer"), null);
+  assert.equal(api.getCurrentWindow().opts.headerActions, undefined);
+  assert.equal(api.getCurrentWindow().opts.footerActions, undefined);
+  api.close();
+
+  // Не-объектные (например, массивы) eventsCommands не должны превращаться
+  // в набор событий по индексам массива.
+  api.open({
+    ...base,
+    eventsCommands: "[1,2,3]",
+    html: "<div>Array commands</div>",
+  });
+  assert.equal(calls.length, 0);
+  api.close();
+
+  // Корректные string-опции продолжают работать.
+  api.open({
+    ...base,
+    headerCaption: "Valid",
+    headerActions: '[{"title":"Action","url":"#action"}]',
+    footerActions: '[{"text":"Footer"}]',
+    eventsCommands: '{"box_closed":"reload"}',
+    html: "<div>Valid options</div>",
+  });
+  assert.ok(calls.length >= 1);
+  assert.equal(calls[0].eventName, "xpopup_box_closed");
+  assert.equal(calls[0].commands.length, 1);
+  assert.equal(calls[0].commands[0].command, "reload");
+  assert.ok(window.document.querySelector(".b-xpopup__header-actions"));
+  assert.equal(
+    window.document.querySelector(".b-xpopup__footer").textContent.trim(),
+    "Footer",
+  );
+  api.close();
+});
+
+test("_buildWindowResultOptions clones opts and footer rendering does not mutate items", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const winCtrl = api.getWindowCtrl();
+  const calls = [];
+  const originalAddEventCommands = api.addEventCommands;
+  api.addEventCommands = (eventName, commands) => {
+    calls.push({ eventName, commands });
+  };
+
+  const headerActionsJson = '[{"title":"Action","url":"#action"}]';
+  const footerActionsJson = '[{"text":"Footer"}]';
+  const windowData = {
+    id: "clone-check",
+    opts: {
+      type: "inline",
+      skin: "default",
+      darkMode: "light",
+      headerActions: headerActionsJson,
+      footerActions: footerActionsJson,
+      eventsCommands: '{"box_closed":"reload"}',
+    },
+    passedOptions: {},
+    triggerOptions: {},
+    autoDetectedOptions: {},
+  };
+
+  const built = winCtrl._buildWindowResultOptions(windowData);
+  assert.notEqual(built, windowData.opts);
+  assert.equal(windowData.opts.headerActions, headerActionsJson);
+  assert.equal(windowData.opts.footerActions, footerActionsJson);
+  assert.equal(windowData.opts.eventsCommands, '{"box_closed":"reload"}');
+  assert.equal(built.headerActions.length, 1);
+  assert.equal(built.footerActions.length, 1);
+  assert.equal(windowData.opts.mainClass, undefined);
+  built.headerCaption = "mutated";
+  assert.equal(windowData.opts.headerCaption, undefined);
+  api.addEventCommands = originalAddEventCommands;
+
+  const closeItem = { xtype: "close" };
+  const callerOptions = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+    footerActions: [closeItem],
+    html: "<div>Footer mutation check</div>",
+  };
+  api.open(callerOptions);
+  const $action = window
+    .jQuery(window.document.querySelector(".b-xpopup__footer-action"));
+  assert.equal($action.attr("href"), "javascript:void(0);");
+  assert.equal($action.text(), "Закрыть");
+  assert.ok($action.hasClass("btn"));
+  assert.ok($action.hasClass("b-xpopup-action_type_close"));
+  assert.deepEqual(closeItem, { xtype: "close" });
+  assert.deepEqual(callerOptions.footerActions, [{ xtype: "close" }]);
+  api.close();
+});
+
+test("boxId 0, window id 0 and parentId 0 work through public API", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  const rootId = api.open({
+    ...base,
+    id: 0,
+    boxId: 0,
+    headerCaption: "Root zero",
+    html: "<div>Root zero</div>",
+  });
+  assert.equal(rootId, 0);
+  assert.equal(st.activeBoxId, 0);
+  assert.equal(st.findBoxById(0).id, 0);
+  assert.equal(api.getCurrentWindow().id, 0);
+  assert.equal(api.getCurrentWindow().boxId, 0);
+  assert.equal(api.getCurrentWindow().opts.boxId, 0);
+  assert.equal(api.getWindow(0), api.getCurrentWindow());
+  assert.ok(window.document.querySelector(".b-xpopup__box_box-id_0"));
+
+  api.update({ headerCaption: "Root updated" }, 0);
+  assert.equal(api.getWindow(0).opts.headerCaption, "Root updated");
+
+  api.open({
+    ...base,
+    id: "zero-child",
+    html: "<div>Child</div>",
+  });
+  const child = api.getWindow("zero-child");
+  assert.equal(child.parentId, 0);
+  assert.equal(child.boxId, 0);
+
+  assert.equal(api.back(), true);
+  assert.equal(api.getCurrentWindow().id, 0);
+  assert.equal(
+    window.document
+      .querySelector(".b-xpopup__box_box-id_0 .b-xpopup__header-caption")
+      .textContent.trim(),
+    "Root updated",
+  );
+
+  api.close();
+  assert.equal(api.isOpen(), false);
+  assert.equal(st.findBoxById(0), null);
+  assert.equal(st.activeBoxId, undefined);
+});
+
+test("storage handles zero filters, explicit box windows and deleteBox edge cases", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const Storage = window.XPopup._XpopupStorage;
+  const st = new Storage();
+
+  st.activateBox(0);
+  assert.equal(st.findBoxById(0).id, 0);
+  const first = { id: 0, opts: { canBeParent: true }, autoDetectedOptions: {} };
+  st.addWindowToBox(first, 0);
+  assert.equal(first.boxId, 0);
+  st.setCurWindow(0, 0);
+  const second = {
+    id: 1,
+    opts: { canBeParent: false },
+    autoDetectedOptions: {},
+  };
+  st.addWindowToBox(second, 0);
+  assert.equal(second.parentId, 0);
+  st.setCurWindow(1, 0);
+
+  assert.equal(st.getBoxWindow(0, 0).id, 0);
+  assert.equal(st.getBoxWindow(0).id, 0);
+  assert.equal(st.findWindows({ id: 0 }, 0).length, 1);
+  assert.equal(st.findWindows({ id: 0, parentId: 0 }, 0).length, 0);
+  assert.equal(st.findWindows({ parentId: 0 }, 0).length, 1);
+  const filters = { parentId: 0 };
+  assert.equal(st.findBoxWindows(filters, 0).length, 1);
+  assert.deepEqual(filters, { parentId: 0 });
+
+  // Чтение несуществующего бокса не должно сохранять dummy-бокс.
+  const dummy = st.getBox(999);
+  dummy.status = "opened";
+  dummy.windows.push({ id: "ghost" });
+  assert.equal(st.findBoxById(999), null);
+  assert.equal(st._boxes.length, 1);
+  assert.equal(st.getWindows(999).length, 0);
+
+  // addWindowToBox с boxId только в winData создаёт реальный бокс, а не dummy.
+  const st2 = new Storage();
+  const nested = {
+    id: "nested",
+    boxId: 0,
+    opts: {},
+    autoDetectedOptions: {},
+  };
+  st2.addWindowToBox(nested);
+  assert.equal(nested.boxId, 0);
+  assert.equal(st2.findBoxById(0).id, 0);
+  assert.equal(st2.getWindows(0).length, 1);
+
+  // deleteBox для несуществующего/пустого/явного бокса, включая 0.
+  st2.deleteBox(123);
+  assert.equal(st2.findBoxById(0).id, 0);
+  st2.deleteBox(0);
+  assert.equal(st2.findBoxById(0), null);
+  assert.equal(st2._boxes.length, 0);
+  assert.equal(st2.activeBoxId, undefined);
+
+  st.deleteBox(0);
+  assert.equal(st.findBoxById(0), null);
+  assert.equal(st.activeBoxId, undefined);
+
+  const st3 = new Storage();
+  st3.activateBox(5);
+  st3.addWindowToBox(
+    { id: "only", opts: {}, autoDetectedOptions: {} },
+    5,
+  );
+  st3.removeWindowFromBox("only", 5);
+  assert.equal(st3.findBoxById(5), null);
+  assert.equal(st3._boxes.length, 0);
+  assert.equal(st3.activeBoxId, undefined);
+});
+
+test("back() resolves box context from options and trigger element", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  api.open({
+    ...base,
+    id: "root-a",
+    boxId: "A",
+    html: "<div>Root A</div>",
+  });
+  api.open({
+    ...base,
+    id: "child-a",
+    boxId: "A",
+    html: "<div>Child A</div>",
+  });
+  api.open({
+    ...base,
+    id: "root-b",
+    boxId: "B",
+    html: "<div>Root B</div>",
+  });
+  assert.equal(st.activeBoxId, "B");
+
+  assert.equal(api.back({ boxId: "A" }), true);
+  assert.equal(st.activeBoxId, "A");
+  assert.equal(api.getCurrentWindow("A").id, "root-a");
+  assert.equal(api.getCurrentWindow("B").id, "root-b");
+
+  api.open({
+    ...base,
+    id: "child-a2",
+    boxId: "A",
+    html: "<div>Child A2</div>",
+  });
+  api.open({
+    ...base,
+    id: "root-b2",
+    boxId: "B",
+    html: "<div>Root B2</div>",
+  });
+  assert.equal(st.activeBoxId, "B");
+
+  const trigger = window.document.querySelector(
+    ".b-xpopup__box_box-id_A",
+  );
+  assert.ok(trigger);
+  assert.equal(api.back(undefined, trigger), true);
+  assert.equal(st.activeBoxId, "A");
+  assert.equal(api.getCurrentWindow("A").id, "root-a");
+  assert.equal(api.getCurrentWindow("B").id, "root-b2");
+
+  // У корневого окна нет родителя: другой бокс остаётся активным.
+  st.activateBox("B");
+  assert.equal(api.back({ boxId: "A" }), false);
+  assert.equal(st.activeBoxId, "B");
+  assert.equal(api.getCurrentWindow("B").id, "root-b2");
+
+  api.close();
+});
+
+test("eventsCommands are isolated between boxes and cleared after close", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const st = api.getStorage();
+  const executed = [];
+  window.XSyst = {
+    execCommands(commands) {
+      executed.push(commands);
+    },
+  };
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  api.open({
+    ...base,
+    id: "cmds-1",
+    boxId: 1,
+    eventsCommands: '{"box_closed":"close1"}',
+    html: "<div>Box 1</div>",
+  });
+  api.open({
+    ...base,
+    id: "cmds-2",
+    boxId: 2,
+    eventsCommands: '{"box_closed":"close2"}',
+    html: "<div>Box 2</div>",
+  });
+
+  const executedCommands = () =>
+    JSON.stringify(
+      executed.map((list) => list.map((item) => item.command)),
+    );
+
+  st.activateBox(1);
+  api.close("box");
+  assert.equal(executedCommands(), JSON.stringify([["close1"]]));
+  assert.equal(api.isOpen(), true);
+
+  st.activateBox(2);
+  api.close("box");
+  assert.equal(
+    executedCommands(),
+    JSON.stringify([["close1"], ["close2"]]),
+  );
+  assert.equal(api.isOpen(), false);
+
+  // Старые обработчики закрытого окна не должны срабатывать снова.
+  api.open({
+    ...base,
+    id: "cmds-3",
+    boxId: 1,
+    html: "<div>Box 1 again</div>",
+  });
+  api.close("box");
+  assert.equal(executed.length, 2);
+});
+
+test("update() replaces eventsCommands without duplicate handlers", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const executed = [];
+  window.XSyst = {
+    execCommands(commands) {
+      executed.push(commands);
+    },
+  };
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  api.open({
+    ...base,
+    id: "cmds-update",
+    eventsCommands: '{"box_closed":"old"}',
+    html: "<div>Commands</div>",
+  });
+  api.update({ headerCaption: "Changed" });
+  api.update({ eventsCommands: '{"box_closed":"new"}' });
+  api.close("box");
+
+  assert.equal(
+    JSON.stringify(
+      executed.map((list) => list.map((item) => item.command)),
+    ),
+    JSON.stringify([["new"]]),
+  );
+});
+
+test("public addEventCommands keeps every registered listener", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
+  const executed = [];
+  window.XSyst = {
+    execCommands(commands) {
+      executed.push(commands);
+    },
+  };
+
+  api.addEventCommands("xpopup_custom_event", [{ command: "first" }]);
+  api.addEventCommands("xpopup_custom_event", [{ command: "second" }]);
+  api.emit("xpopup_custom_event");
+
+  assert.equal(
+    JSON.stringify(
+      executed.map((list) => list.map((item) => item.command)),
+    ),
+    JSON.stringify([["first"], ["second"]]),
+  );
+});
+
+test("class prefix utilities match from the start and isEmpty keeps zero", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const utils = window.XPopup.getUtils();
+
+  const el = window.document.createElement("div");
+  el.className = "keep xp-one xp-two other-xp-one";
+
+  assert.equal(
+    Array.from(
+      utils.filterClassesByPrefixes(el, ["xp-", "xp-one"]),
+    ).join(" "),
+    "xp-one xp-two",
+  );
+
+  utils.replaceClassesByPrefixes(el, "xp-", "xp-new");
+  assert.equal(el.className, "keep other-xp-one xp-new");
+
+  const source = window.document.createElement("div");
+  source.className = "base xp-one keep";
+  const target = window.document.createElement("div");
+  target.className = "existing";
+  utils.replaceClassesByPrefixes(source, ["xp-"], "xp-new", target);
+  assert.equal(source.className, "base xp-one keep");
+  assert.equal(target.className, "existing xp-new");
+
+  assert.equal(utils.isEmpty(0), false);
+  assert.equal(utils.isEmpty("0"), false);
+  assert.equal(utils.isEmpty(NaN), false);
+  assert.equal(utils.isEmpty(""), true);
+  assert.equal(utils.isEmpty(null), true);
+  assert.equal(utils.isEmpty(undefined), true);
+  assert.equal(utils.isEmpty(false), true);
+  assert.equal(utils.isEmpty([]), true);
+  assert.equal(utils.isEmpty({}), true);
+  assert.equal(utils.isEmpty({ a: 1 }), false);
+  assert.equal(utils.isEmpty([0]), false);
+});
+
+test("window-level eventsCommands are scoped to their window and cleaned up", async () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const executed = [];
+  window.XSyst = {
+    execCommands(commands) {
+      executed.push(commands.map((item) => item.command).join(","));
+    },
+  };
+  const base = {
+    type: "inline",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  api.open({
+    ...base,
+    id: "event-parent",
+    eventsCommands: '{"window_dispose_after":"parentDispose"}',
+    html: "<div>Parent</div>",
+  });
+  api.open({
+    ...base,
+    id: "event-child",
+    eventsCommands: '{"window_dispose_after":"childDispose"}',
+    html: "<div>Child</div>",
+  });
+
+  api.close("win");
+  assert.equal(JSON.stringify(executed), JSON.stringify(["childDispose"]));
+
+  api.close("win");
+  await wait(10);
+  assert.equal(
+    JSON.stringify(executed),
+    JSON.stringify(["childDispose", "parentDispose"]),
+  );
 });

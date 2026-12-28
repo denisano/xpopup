@@ -157,7 +157,7 @@
       const $btn = el.$imageActions.find(".b-xpopup__image-action_zoom");
       if (!$btn.length) return;
 
-      const winData = this.getStorage().getCurrentWindow();
+      const winData = this.getStorage().getCurrentWindow(el && el._boxId);
       const label = xpopupApi.t(
         zoomed ? "Label__ZoomOut" : "Label__ZoomIn",
         null,
@@ -194,7 +194,9 @@
       if (!zoom) return;
 
       const maxScale =
-        this._getImageZoomScale(this.getStorage().getCurrentWindow()) || 1;
+        this._getImageZoomScale(
+          this.getStorage().getCurrentWindow(el && el._boxId),
+        ) || 1;
       const next = Math.max(1, Math.min(scale, maxScale));
 
       if (next <= 1.001) {
@@ -227,7 +229,7 @@
       if (!zoom) return;
 
       const maxScale = this._getImageZoomScale(
-        this.getStorage().getCurrentWindow(),
+        this.getStorage().getCurrentWindow(el && el._boxId),
       );
       if (maxScale <= 1) return;
 
@@ -289,8 +291,8 @@
     },
 
     /** Пересчитывает границы панорамирования после ресайза окна */
-    _refreshImageZoom() {
-      const el = this.getStorage().getElements();
+    _refreshImageZoom(elArg) {
+      const el = elArg || this.getStorage().getElements();
       const zoom = el && el._zoom;
       if (!zoom || zoom.scale <= 1.001 || !zoom.img) return;
       if (!document.body.contains(zoom.img)) return;
@@ -330,10 +332,13 @@
       el._zoom = null;
     },
 
-    _initImageZoom() {
+    _initImageZoom(elArg, winDataArg) {
       const win = this;
       const st = this.getStorage();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
+      const winData =
+        winDataArg || st.getCurrentWindow(el && el._boxId);
+      const boxId = winData ? winData.boxId : el && el._boxId;
 
       win._destroyImageZoom(el);
 
@@ -367,7 +372,7 @@
       const boxEl = $box[0];
 
       function isZoomEnabled() {
-        const cur = st.getCurrentWindow();
+        const cur = st.getCurrentWindow(boxId);
         return (
           !!cur &&
           cur.opts.type === "image" &&
@@ -475,7 +480,7 @@
         const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
         const midX = (p1.x + p2.x) / 2;
         const midY = (p1.y + p2.y) / 2;
-        const maxScale = win._getImageZoomScale(st.getCurrentWindow());
+        const maxScale = win._getImageZoomScale(st.getCurrentWindow(boxId));
         const geom = win._getZoomGeometry(zoom.img);
 
         const next = Math.max(
@@ -705,7 +710,7 @@
             return;
           }
 
-          const trigger = win._getImageZoomTrigger(st.getCurrentWindow());
+          const trigger = win._getImageZoomTrigger(st.getCurrentWindow(boxId));
           if (trigger === "click") {
             // Одиночный тап: зум/сброс зума. Браузерный click после тапа
             // подавляем, чтобы не переключить зум второй раз.
@@ -754,7 +759,7 @@
         if (
           img &&
           e.button === 0 &&
-          win._getImageZoomTrigger(st.getCurrentWindow()) === "click"
+          win._getImageZoomTrigger(st.getCurrentWindow(boxId)) === "click"
         ) {
           if (!isZoomEnabled()) return;
 
@@ -787,7 +792,7 @@
         e.preventDefault();
         zoom.img = img;
 
-        const maxScale = win._getImageZoomScale(st.getCurrentWindow());
+        const maxScale = win._getImageZoomScale(st.getCurrentWindow(boxId));
         const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
         const factor = Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0015));
         const prev = zoom.scale;
@@ -808,7 +813,7 @@
         ".b-xpopup-image__img",
         function (e) {
           if (!isZoomEnabled()) return;
-          if (win._getImageZoomTrigger(st.getCurrentWindow()) !== "dblclick")
+          if (win._getImageZoomTrigger(st.getCurrentWindow(boxId)) !== "dblclick")
             return;
           const now = Date.now();
           if (now < zoom.suppressDblClickUntil) return;

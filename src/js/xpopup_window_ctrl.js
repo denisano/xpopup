@@ -8,6 +8,7 @@
   const $document = $(document);
   let _windowSeq = 0; //порядковый номер для генерации уникальных id окон
   let _eventSeq = 0; //уникальный namespace глобальных обработчиков каждого бокса
+  let _eventCommandsSeq = 0; //владелец подписок eventsCommands конкретного окна
   let _fetchSeq = 0; //поколение загрузки контента для отсечения устаревших колбэков
   let _dialogTitleSeq = 0; //уникальные id заголовков для aria-labelledby
 
@@ -26,6 +27,11 @@
 
   function _hasOwn(obj, key) {
     return Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
+  /** Возвращает true, если значение id/boxId задано (включая 0). */
+  function _hasValue(value) {
+    return value !== undefined && value !== null && value !== "";
   }
 
   /** Фокусирует элемент, не вызывая прокрутку к нему. */
@@ -111,7 +117,10 @@
     _buildBoxElements(winData) {
       const win = this;
       const st = this.getStorage();
-      const el = st.getElements();
+      const boxId = winData.boxId;
+      const el = st.getElements(boxId);
+      el._boxId = boxId;
+      let preservedContent = null;
 
       // Запоминаем элемент, которому вернём фокус после закрытия бокса.
       // Если бокс пересобирается с фокусом внутри, сохраняем прежнюю цель.
@@ -127,7 +136,20 @@
       }
 
       if (el.$box) {
-        this._removeBoxElements(winData);
+        // Пересборка уже смонтированного бокса не должна терять его контент
+        // и удалять сам бокс из хранилища.
+        preservedContent = {
+          $content:
+            el.$content && el.$content.length ? el.$content.detach() : null,
+          $header:
+            el.$header && el.$header.length ? el.$header.detach() : null,
+          $footer:
+            el.$footer && el.$footer.length ? el.$footer.detach() : null,
+        };
+        this._removeBoxElements(winData, {
+          keepBox: true,
+          preserveContent: true,
+        });
       }
 
       // Каждый бокс владеет только своими глобальными обработчиками:
@@ -188,14 +210,27 @@
         if (winData.opts.loaderPlaceholder) {
           const $placeholderSource = $(winData.opts.loaderPlaceholder);
           if ($placeholderSource.length) {
-            // Безопасно: клонируем DOM-элементы вместо вставки HTML-строки
-            loaderHTML = '<div class="b-xpopup-loader-placeholder"></div>';
-            var $loaderPlaceholder = $(loaderHTML);
-            $loaderPlaceholder.append(
-              $placeholderSource.children().clone(true),
+            // Безопасно: клонируем DOM-элементы вместо вставки HTML-строки.
+            // Клон не наследует обработчики и не дублирует id исходной
+            // заглушки (дубли id ломают document.getElementById и aria).
+            const $loaderPlaceholder = $(
+              '<div class="b-xpopup-loader-placeholder"></div>',
             );
+            const $clonedChildren = $placeholderSource.children().clone(false);
+            $clonedChildren.find("[id]").removeAttr("id");
+            $clonedChildren.filter("[id]").removeAttr("id");
+            $loaderPlaceholder.append($clonedChildren);
             loaderHTML = $loaderPlaceholder[0].outerHTML;
-            $placeholderSource.hide();
+
+            const placeholderSources = [];
+            $placeholderSource.each(function () {
+              placeholderSources.push({
+                el: this,
+                display: this.style ? this.style.display : "",
+              });
+              $(this).hide();
+            });
+            winData._placeholderSources = placeholderSources;
             winData._placeholderUsed = true;
           } else {
             loaderHTML = makeSpinner(loaderType);
@@ -274,8 +309,24 @@
       el.$boxHtmlContainer = $("html");
       el.$boxAndBg.prependTo(el.$boxContainer);
 
+      // Возвращаем сохранённые шапку/подвал/контент при пересборке бокса.
+      if (preservedContent) {
+        if (preservedContent.$header) {
+          preservedContent.$header.prependTo(el.$headerContainer);
+          el.$header = preservedContent.$header;
+        }
+        if (preservedContent.$footer) {
+          preservedContent.$footer.appendTo(el.$footerContainer);
+          el.$footer = preservedContent.$footer;
+        }
+        if (preservedContent.$content) {
+          preservedContent.$content.appendTo(el.$contentContainer);
+          el.$content = preservedContent.$content;
+        }
+      }
+
       // Компенсация ширины скроллбара при блокировке body
-      win._applyScrollbarCompensation();
+      win._applyScrollbarCompensation(el);
 
       el.$boxContainer.css({
         overflow: "hidden",
@@ -313,7 +364,7 @@
      * с darkMode: 'auto', без перезагрузки контента.
      */
     _bindThemeChangeListener(winData) {
-      const el = this.getStorage().getElements();
+      const el = this.getStorage().getElements(winData.boxId);
       if (!el || typeof window === "undefined" || !window.matchMedia) return;
 
       this._unbindThemeChangeListener(el);
@@ -366,9 +417,23 @@
       el._themeChangeHandler = null;
     }
 
-    _removeBoxElements(winData) {
-      const st = xpopupApi.getStorage();
-      const el = st.getElements();
+    _restoreLoaderPlaceholder(winData) {
+      if (!winData) return;
+      const sources = winData._placeholderSources;
+      if (Array.isArray(sources)) {
+        sources.forEach(function (item) {
+          if (item && item.el && item.el.style) {
+            item.el.style.display = item.display || "";
+          }
+        });
+      }
+      delete winData._placeholderSources;
+      delete winData._placeholderUsed;
+    }
+
+    _cleanupBoxElements(winData, el, options) {
+      options = options || {};
+      if (!el) return;
 
       if (xpopupApi.isDebug())
         console.debug(
@@ -376,6 +441,9 @@
         );
 
       this._invalidateFetch(winData);
+
+      // Возвращаем исходную заглушку лоадера на место
+      this._restoreLoaderPlaceholder(winData);
 
       // Отписываемся от системной темы
       this._unbindThemeChangeListener(el);
@@ -412,14 +480,16 @@
       // Снимаем нативные обработчики зума изображения
       this._destroyImageZoom(el);
 
-      // Вызываем disposeContent для плагина контента
-      var plugin = xpopupApi.pluginGetContentTypePlugin(winData.opts.type);
-      if (plugin && typeof plugin.disposeContent === "function") {
-        plugin.disposeContent(winData, el);
+      // Вызываем disposeContent для плагина контента (если контент не
+      // сохраняется для пересборки бокса)
+      if (!options.preserveContent) {
+        var plugin = xpopupApi.pluginGetContentTypePlugin(
+          winData && winData.opts ? winData.opts.type : undefined,
+        );
+        if (plugin && typeof plugin.disposeContent === "function") {
+          plugin.disposeContent(winData, el);
+        }
       }
-
-      // Удаляем бокс из хранилища
-      st.deleteBox();
 
       // Очищаем ResizeObserver
       if (el._resizeObserver) {
@@ -434,9 +504,53 @@
       }
     }
 
+    _removeBoxElements(winData, options) {
+      options = options || {};
+      const st = xpopupApi.getStorage();
+      const el = st.getElements(winData.boxId);
+
+      if (!options.skipCleanup) {
+        this._cleanupBoxElements(winData, el, options);
+      }
+
+      if (options.keepBox) {
+        if (el.$boxAndBg) {
+          el.$boxAndBg.remove();
+        }
+        [
+          "$bg",
+          "$box",
+          "$boxAndBg",
+          "$container",
+          "$headerContainer",
+          "$contentContainer",
+          "$footerContainer",
+          "$loaderOut",
+          "$loaderIn",
+          "$closeBtn",
+          "$galleryCounter",
+          "$imageActions",
+          "$header",
+          "$footer",
+          "$content",
+          "$boxContainer",
+          "$boxHtmlContainer",
+        ].forEach(function (key) {
+          el[key] = null;
+        });
+      } else {
+        // Снимаем привязанные к окнам команды после событий закрытия,
+        // но до удаления бокса из хранилища.
+        this._clearBoxEventCommands(winData.boxId);
+        // Удаляем именно этот бокс из хранилища (не обязательно активный)
+        st.deleteBox(winData.boxId);
+      }
+    }
+
     _bindEventListeners(winData) {
       const st = xpopupApi.getStorage();
-      const el = st.getElements();
+      const boxId = winData.boxId;
+      const el = st.getElements(boxId);
       const win = xpopupApi.getWindowCtrl();
       const eventNs = (el._eventNs || "") + xpopupApi.EVENT_NS;
 
@@ -446,7 +560,7 @@
       // ===================================================================
       $window.on("resize" + eventNs, function () {
         const st = xpopupApi.getStorage();
-        const winData = st.getCurrentWindow();
+        const winData = st.getCurrentWindow(boxId);
         if (winData) {
           delete winData._cachedContentSize;
         }
@@ -461,7 +575,7 @@
       $document.on("keyup" + eventNs, function (e) {
         const st = xpopupApi.getStorage();
         if (st.getElements() !== el) return;
-        const curWinData = st.getCurrentWindow();
+        const curWinData = st.getCurrentWindow(boxId);
         const curEl = el;
 
         // Esc: если изображение увеличено — сначала снимаем зум, иначе закрываем окно
@@ -472,7 +586,7 @@
             return false;
           }
           if (curWinData.opts.closeOnEsc) {
-            win._closeOnEsc(e);
+            win._closeOnEsc(e, boxId);
             e.stopImmediatePropagation();
             return false;
           }
@@ -576,17 +690,17 @@
             !el.$box ||
             !el.$box[0] ||
             !el.$box[0].isConnected ||
-            st.getElements() !== el
+            st.getElements(boxId) !== el
           ) {
             return;
           }
 
-          const boxData = st.getBox();
-          const winData = st.getCurrentWindow();
+          const boxData = st.getBox(boxId);
+          const winData = st.getCurrentWindow(boxId);
 
           // Открытое меню действий пересчитываем и при прокрутке, в том
           // числе без sticky-шапки (иначе оно может выйти за viewport).
-          win._positionHeaderActions();
+          win._positionHeaderActions(el);
 
           // Sticky header работает только когда окно готово и опция включена
           if (
@@ -642,7 +756,7 @@
       //    Двойной клик/тап, кнопка-лупа, колесо/pinch, панорамирование
       // ===================================================================
       if (winData.opts.type === "image") {
-        win._initImageZoom();
+        win._initImageZoom(el, winData);
       }
 
       // ===================================================================
@@ -659,7 +773,7 @@
         // Пока для текущего окна грузится новый контент, контейнер держит
         // прежнюю высоту, чтобы окно не схлопывалось. Не пересчитываем
         // размеры по промежуточному пустому состоянию.
-        const currentWinData = xpopupApi.getStorage().getCurrentWindow();
+        const currentWinData = xpopupApi.getStorage().getCurrentWindow(boxId);
         if (currentWinData && currentWinData._updatingContent) {
           return;
         }
@@ -705,7 +819,7 @@
       const data = {
         triggerEl: triggerEl,
         passedOptions: options || {},
-        triggerOptions: _extractDataOptions(triggerEl, "trigger"),
+        triggerOptions: xpopupApi.getUtils().extractDataOptions(triggerEl, "trigger"),
       };
 
       data.autoDetectedOptions = this._autodetectOptions(data);
@@ -725,7 +839,7 @@
         ...data.triggerOptions,
       };
 
-      data.contentOptions = _extractContentOptions(data);
+      data.contentOptions = xpopupApi.getUtils().extractContentOptions(data);
 
       //Получим результирующие опции для отображения окна
       data.opts = this._buildWindowResultOptions(data, true);
@@ -741,7 +855,7 @@
       }
 
       //Сформируем id окна
-      if (data.opts.id) {
+      if (_hasValue(data.opts.id)) {
         //Было передано, то используем
         data.id = data.opts.id;
       } else {
@@ -791,11 +905,93 @@
       //Это необходимо, чтобы далее проверить winData.opts.html
       winData.opts = this._buildWindowResultOptions(winData, true);
 
-      winData.contentOptions = _extractContentOptions(winData);
+      winData.contentOptions = xpopupApi.getUtils().extractContentOptions(winData);
       //Получим результирующие опции для отображения окна
       winData.opts = this._buildWindowResultOptions(winData, true);
 
+      this._syncWindowEventCommands(winData);
+
       return winData;
+    }
+
+    _clearWindowEventCommands(winData) {
+      if (!winData || !winData._eventCommandsOwner) return;
+      if (typeof xpopupApi.removeEventCommands === "function") {
+        xpopupApi.removeEventCommands(winData._eventCommandsOwner);
+      }
+      winData._eventCommandsOwner = null;
+    }
+
+    _clearBoxEventCommands(boxId) {
+      const box = this.getStorage().findBoxById(boxId);
+      if (!box) return;
+      (box.windows || []).forEach((item) => {
+        this._clearWindowEventCommands(item);
+      });
+    }
+
+    /**
+     * Синхронизирует обработчики eventsCommands с текущими опциями окна.
+     * Подписки принадлежат конкретному окну и привязаны к его боксу/окну,
+     * поэтому закрытие другого бокса или обновление опций не затирает и
+     * не дублирует команды.
+     */
+    _syncWindowEventCommands(winData) {
+      this._clearWindowEventCommands(winData);
+      if (!winData || !winData.opts || !winData.opts.eventsCommands) return;
+
+      const eventsCommands = xpopupUtils.parseJson(
+        winData.opts.eventsCommands,
+        true,
+      );
+      // parseJson возвращает {status: 0, data: ...} при ошибке разбора.
+      // Такой результат (как и массивы/примитивы) не является картой событий.
+      if (
+        !eventsCommands ||
+        typeof eventsCommands !== "object" ||
+        Array.isArray(eventsCommands) ||
+        eventsCommands.status === 0
+      ) {
+        return;
+      }
+
+      Object.keys(eventsCommands).forEach((eventName) => {
+        let commands = eventsCommands[eventName];
+        if (commands === null || commands === undefined) {
+          return;
+        }
+        if (typeof commands === "string") {
+          //Пришло что-то типа {box_closed:'reload'}, т.е. commands = просто название комманды.
+          //В этом случае нам нужно 'завернуть' её в массив комманд:
+          commands = [
+            {
+              command: commands,
+            },
+          ];
+        } else if (typeof commands === "object") {
+          if (Array.isArray(commands)) {
+            //Здесь ничего не нужно делать. commands = массив комманд.
+          } else {
+            //Пришло что-то типа {box_closed:{command:'FlashMessage', text: 'GoodBye!'} }, т.е. commands = просто объект одной комманды.
+            //В этом случае нам нужно 'завернуть' её в массив комманд:
+            commands = [commands];
+          }
+        } else {
+          return;
+        }
+
+        if (!winData._eventCommandsOwner) {
+          winData._eventCommandsOwner =
+            "window_events_" + ++_eventCommandsSeq;
+        }
+        xpopupApi.addEventCommands(
+          "xpopup_" + eventName,
+          commands,
+          winData._eventCommandsOwner,
+          winData.boxId,
+          winData.id,
+        );
+      });
     }
 
     /**
@@ -850,30 +1046,17 @@
      *   Результирующий объект настроек, который можно передавать в XPopupWindow.open()
      */
     _buildWindowResultOptions(windowData) {
-      let o = {};
-
-      //Если появились опции contentOptions/ajaxResponseOptions/overrideOptions,
-      //то необходимо перестроить o. overrideOptions — изменения из публичного
-      //API update(); имеют наивысший приоритет.
-      if (
-        windowData.contentOptions ||
-        windowData.ajaxResponseOptions ||
-        windowData.overrideOptions
-      ) {
-        o = {
-          // ,xpopupApi.defaults
-          // ,windowData.pluginDefaults
-          // ,windowData.autoDetectedOptions
-          ...windowData.opts,
-          ...windowData.passedOptions,
-          ...windowData.triggerOptions,
-          ...windowData.ajaxResponseOptions,
-          ...windowData.contentOptions,
-          ...windowData.overrideOptions,
-        };
-      } else {
-        o = windowData.opts;
-      }
+      // Всегда создаём новый объект: windowData.opts не должен мутироваться
+      // при вычислении производных значений (mainClass, headerActions и т.п.).
+      // Слои options собираются в том же порядке приоритета, что и раньше.
+      let o = {
+        ...(windowData.opts || {}),
+        ...(windowData.passedOptions || {}),
+        ...(windowData.triggerOptions || {}),
+        ...(windowData.ajaxResponseOptions || {}),
+        ...(windowData.contentOptions || {}),
+        ...(windowData.overrideOptions || {}),
+      };
 
       //modal
       if (o.modal) {
@@ -910,11 +1093,19 @@
         typeof o.headerActions !== "undefined" &&
         typeof o.headerActions === "string"
       ) {
-        o.headerActions = o.headerActions.trim();
-        if (o.headerActions.length === 0) {
+        const trimmedHeaderActions = o.headerActions.trim();
+        if (trimmedHeaderActions.length === 0) {
           delete o.headerActions;
         } else {
-          o.headerActions = xpopupUtils.parseJson(o.headerActions, true);
+          const parsedHeaderActions = xpopupUtils.parseJson(
+            trimmedHeaderActions,
+            true,
+          );
+          if (Array.isArray(parsedHeaderActions)) {
+            o.headerActions = parsedHeaderActions;
+          } else {
+            delete o.headerActions;
+          }
         }
       }
       //Данные для подвала
@@ -922,11 +1113,19 @@
         typeof o.footerActions !== "undefined" &&
         typeof o.footerActions === "string"
       ) {
-        o.footerActions = o.footerActions.trim();
-        if (o.footerActions.length === 0) {
+        const trimmedFooterActions = o.footerActions.trim();
+        if (trimmedFooterActions.length === 0) {
           delete o.footerActions;
         } else {
-          o.footerActions = xpopupUtils.parseJson(o.footerActions, true);
+          const parsedFooterActions = xpopupUtils.parseJson(
+            trimmedFooterActions,
+            true,
+          );
+          if (Array.isArray(parsedFooterActions)) {
+            o.footerActions = parsedFooterActions;
+          } else {
+            delete o.footerActions;
+          }
         }
       }
 
@@ -938,35 +1137,6 @@
       // Исходные o.skin и o.darkMode не изменяем: 'auto' разрешается при
       // каждой сборке опций (в том числе при смене системной темы и update()).
       this._applyResolvedSkinOptions(o);
-
-      //Поддержка обработчиков событий окна (пока только boxClosed)
-      if (o.eventsCommands) {
-        let eventsCommands = xpopupUtils.parseJson(o.eventsCommands, true);
-        // debugger
-        Object.keys(eventsCommands).forEach((eventName) => {
-          let commands = eventsCommands[eventName];
-          if (typeof commands === "string") {
-            //Пришло что-то типа {box_closed:'reload'}, т.е. commands = просто название комманды.
-            //В этом случае нам нужно 'завернуть' её в массив комманд:
-            commands = [
-              {
-                command: commands,
-              },
-            ];
-          } else if (typeof commands === "object") {
-            if (Array.isArray(commands)) {
-              //Здесь ничего не нужно делать. commands = массив комманд.
-            } else {
-              //Пришло что-то типа {box_closed:{command:'FlashMessage', text: 'GoodBye!'} }, т.е. commands = просто объект одной комманды.
-              //В этом случае нам нужно 'завернуть' её в массив комманд:
-              commands = [commands];
-            }
-          }
-
-          const fullEventName = "xpopup_" + eventName;
-          xpopupApi.addEventCommands(fullEventName, commands);
-        });
-      }
 
       //Дадим возможность плагинам внести свои изменения
       //Например, ajax плагин здесь сможет установить content=$(winData.triggerEl).attr(href);
@@ -1019,9 +1189,17 @@
         o.content ||
         (winData.passedOptions ? winData.passedOptions.content : null);
 
-      o.boxId = winData.triggerOptions ? winData.triggerOptions.boxId : null;
-      o.boxId =
-        o.boxId || (winData.passedOptions ? winData.passedOptions.boxId : null);
+      const triggerBoxId = winData.triggerOptions
+        ? winData.triggerOptions.boxId
+        : null;
+      const passedBoxId = winData.passedOptions
+        ? winData.passedOptions.boxId
+        : null;
+      o.boxId = _hasValue(triggerBoxId)
+        ? triggerBoxId
+        : _hasValue(passedBoxId)
+          ? passedBoxId
+          : null;
 
       // Извлекаем URL из триггера, если контент ещё не задан
       // Это нужно для ВСЕХ типов, включая inline
@@ -1130,9 +1308,14 @@
       winData._renderToken = null;
       const id = winData.id;
       if (id !== undefined && id !== null) {
-        xpopupApi.cancelDelayed("fetchAndBuildContent_" + id);
+        const boxKey =
+          winData.boxId !== undefined && winData.boxId !== null
+            ? winData.boxId
+            : "active";
+        const key = String(boxKey) + ":" + String(id);
+        xpopupApi.cancelDelayed("fetchAndBuildContent_" + key);
         xpopupApi.cancelDelayed(
-          "XpopupInlineContent._fetchAndBuildContent_" + id,
+          "XpopupInlineContent._fetchAndBuildContent_" + key,
         );
       }
     }
@@ -1142,14 +1325,20 @@
      *
      * @param  data [description]
      */
-    fetchContent() {
+    fetchContent(boxId) {
       const win = this;
       const st = this.getStorage();
-      const boxData = st.getBox();
-      const newWinData = st.getBoxNewWindow();
-      const el = st.getElements();
+      const targetBoxId =
+        typeof boxId === "undefined" ? st.activeBoxId : boxId;
+      const boxData = st.getBox(targetBoxId);
+      const newWinData = st.getBoxNewWindow(targetBoxId);
+      const el = st.getElements(targetBoxId);
 
       if (!newWinData) return;
+
+      const makeContext = function () {
+        return { winData: newWinData, elements: el };
+      };
 
       // Отменяем возможные отложенные колбэки прошлой загрузки этого окна
       // и выдаём новому запросу собственный токен актуальности.
@@ -1167,16 +1356,20 @@
       const errorCallback = function (winData, errMsg, beforeRenderCallback) {
         if (!isFetchCurrent()) return;
         if (beforeRenderCallback) beforeRenderCallback(winData);
-        win.setWindowStatus("error", errMsg);
+        win.setWindowStatus("error", errMsg, targetBoxId);
         win._renderContent(winData, fetchToken);
       };
 
       if (!boxData.status) {
         win._buildBoxElements(newWinData);
-        win.getBoxCtrl().setBoxStatus("opening");
-        xpopupApi.emit(xpopupApi.EVENT_BOX_OPEN_BEFORE);
+        win.getBoxCtrl().setBoxStatus("opening", targetBoxId);
+        xpopupApi.emit(
+          xpopupApi.EVENT_BOX_OPEN_BEFORE,
+          undefined,
+          makeContext(),
+        );
       }
-      win._updateBgAnimation("box-open");
+      win._updateBgAnimation("box-open", el, newWinData);
 
       // Блокировка прокрутки body
       el.$boxHtmlContainer.addClass("b-html-xpopup");
@@ -1187,8 +1380,12 @@
         el.$boxHtmlContainer.removeClass("b-html-xpopup_scrollable");
       }
 
-      win.setWindowStatus("loading");
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_LOADING);
+      win.setWindowStatus("loading", null, targetBoxId);
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_LOADING,
+        undefined,
+        makeContext(),
+      );
 
       // Обычное поведение без задержки
       if (newWinData.opts.html) {
@@ -1211,6 +1408,7 @@
               null,
               newWinData,
             ),
+            targetBoxId,
           );
           win._renderContent(newWinData, fetchToken);
           return;
@@ -1219,6 +1417,7 @@
           successCallback,
           errorCallback,
           isFetchCurrent,
+          targetBoxId,
         );
       }
     }
@@ -1231,13 +1430,15 @@
     _renderContent(expectedWinData, expectedToken) {
       const win = this;
       const st = this.getStorage();
-      const oldWinData = st.getCurrentWindow();
-      const newWinData = expectedWinData || st.getBoxNewWindow();
+      const hintWinData = expectedWinData || st.getBoxNewWindow();
+      const boxId = hintWinData ? hintWinData.boxId : st.activeBoxId;
+      const oldWinData = st.getCurrentWindow(boxId);
+      const newWinData = expectedWinData || st.getBoxNewWindow(boxId);
 
       if (xpopupApi.isDebug())
         console.debug(
           "_renderContent, boxData.status:",
-          st.getBox().status,
+          st.getBox(boxId).status,
           "newWinData.id:",
           newWinData?.id,
         );
@@ -1268,10 +1469,19 @@
     _performRender(winData, oldWinData) {
       const win = this;
       const st = this.getStorage();
-      let el = st.getElements();
-      let boxData = st.getBox();
+      let boxId = winData.boxId;
+      let el = st.getElements(boxId);
+      let boxData = st.getBox(boxId);
 
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_RENDER_CONTENT_BEFORE);
+      const makeContext = function () {
+        return { winData: winData, elements: el };
+      };
+
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_RENDER_CONTENT_BEFORE,
+        undefined,
+        makeContext(),
+      );
 
       // Перестраиваем результирующие опции с учётом контента
       win._rebuildWindowData(winData);
@@ -1281,22 +1491,40 @@
         typeof winData.opts.boxId !== "undefined" &&
         !_isSameId(winData.opts.boxId, boxData.id)
       ) {
-        st.removeWindowFromBox(winData.id);
-        st.activateBox(winData.opts.boxId);
-        st.addWindowToBox(winData);
+        const movedFromBoxId = winData.boxId;
+        const wasActiveBox = _isSameId(st.activeBoxId, movedFromBoxId);
+        const newBoxId =
+          winData.opts.boxId === "next"
+            ? st.getNextBoxId()
+            : winData.opts.boxId;
+        st.removeWindowFromBox(winData.id, movedFromBoxId);
+        if (wasActiveBox) {
+          st.activateBox(newBoxId);
+        }
+        st.addWindowToBox(winData, newBoxId);
+        // Обработчики eventsCommands привязаны к boxId окна, поэтому
+        // после переноса в другой бокс их нужно перерегистрировать.
+        this._syncWindowEventCommands(winData);
 
-        boxData = st.getBox();
+        boxId = winData.boxId;
+        boxData = st.getBox(boxId);
+        el = st.getElements(boxId);
 
         if (!boxData.status) {
           win._buildBoxElements(winData);
-          win.getBoxCtrl().setBoxStatus("opening");
-          xpopupApi.emit(xpopupApi.EVENT_BOX_OPEN_BEFORE);
-          el = st.getElements();
+          win.getBoxCtrl().setBoxStatus("opening", boxId);
+          xpopupApi.emit(
+            xpopupApi.EVENT_BOX_OPEN_BEFORE,
+            undefined,
+            makeContext(),
+          );
+          el = st.getElements(boxId);
         }
       }
 
-      // Переключаем текущее активное окно
-      st.setCurWindow(winData.id);
+      // Переключаем текущее активное окно в целевом боксе
+      st.setCurWindow(winData.id, boxId);
+      el._boxId = boxId;
 
       // При смене изображения (или перерисовке окна) сбрасываем зум.
       // Если бокс изначально открывался не с изображением, зум-обработчики
@@ -1304,7 +1532,7 @@
       if (winData.opts.type === "image") {
         win._resetImageZoom(el);
         if (el.$box && !el._zoom) {
-          win._initImageZoom();
+          win._initImageZoom(el, winData);
         }
       }
 
@@ -1315,7 +1543,7 @@
       // Вставка контента
       win._setContent(winData, oldWinData);
       delete winData._updatingContent;
-      win._updateBoxSize();
+      win._updateBoxSize(el, winData);
 
       // Показываем бокс — контент готов к отображению
       if (el.$box) {
@@ -1323,13 +1551,14 @@
       }
 
       // контент добавлен в dom-модель, можно запускать анимацию его отображения (если анимация требуется)
-      const boxAnimPromise = win._updateBoxAnimation("box-open");
+      const boxAnimPromise = win._updateBoxAnimation("box-open", el, winData);
       //Если есть анимация открытия бокса, то расчёт позиции outsize closeBtn только после завершения анимации и уточнения размеров окна
       if (boxAnimPromise && winData.opts.closeBtnType === "outside") {
         el.$closeBtn.css({ opacity: "0" }); //необходимо скрыть иконку пока анимация окна не завершится
         boxAnimPromise
           .then(() => {
-            win._updateBoxSize();
+            if (xpopupApi.getStorage().getElements(boxId) !== el) return;
+            win._updateBoxSize(el, winData);
             el.$closeBtn.css({ opacity: "1" }); //анимация окна завершена, размеры определены, теперь иконку можно показывать
           })
           .catch(() => {});
@@ -1340,8 +1569,12 @@
         if (xpopupApi.isDebug())
           console.debug("_performRender: boxData.status =", boxData.status);
 
-        this.getBoxCtrl().setBoxStatus("opened");
-        xpopupApi.emit(xpopupApi.EVENT_BOX_OPEN_AFTER);
+        this.getBoxCtrl().setBoxStatus("opened", boxId);
+        xpopupApi.emit(
+          xpopupApi.EVENT_BOX_OPEN_AFTER,
+          undefined,
+          makeContext(),
+        );
       }
 
       // Переводим фокус в окно, чтобы клавиатура/DOM-фокус не оставались
@@ -1356,8 +1589,12 @@
       }
 
       // Окно полностью готово
-      win.setWindowStatus("ready");
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_READY);
+      win.setWindowStatus("ready", null, boxId);
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_READY,
+        undefined,
+        makeContext(),
+      );
     }
 
     /**
@@ -1488,7 +1725,7 @@
      */
     _applyImageGalleryItem(winData, item) {
       if (!winData || !winData.opts || !item) return;
-      const el = this.getStorage().getElements();
+      const el = this.getStorage().getElements(winData.boxId);
       if (!el) return;
 
       winData.opts.content = item.src || "";
@@ -1559,7 +1796,8 @@
     _setContent(winData, oldWinData) {
       const win = this;
       const st = win.getStorage();
-      const el = st.getElements();
+      const el = st.getElements(winData.boxId);
+      const setContentContext = { winData: winData, elements: el };
 
       const newContent = winData.opts.html;
 
@@ -1570,7 +1808,11 @@
         );
 
       // Уведомляем плагины о предстоящей смене контента
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_CHANGE_BEFORE);
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_CHANGE_BEFORE,
+        undefined,
+        setContentContext,
+      );
 
       // ===================================================================
       // Сброс настроек залипания (sticky header)
@@ -1648,7 +1890,12 @@
       // ===================================================================
       // Перестроение шапки (header)
       // ===================================================================
-      const hasHeader = win._buildHeader(el.$headerContainer);
+      const hasHeader = win._buildHeader(
+        el.$headerContainer,
+        false,
+        winData,
+        el,
+      );
 
       if (hasHeader) {
         el.$box.addClass("b-xpopup_has-header_true");
@@ -1661,7 +1908,11 @@
       // ===================================================================
       // Перестроение подвала (footer)
       // ===================================================================
-      const hasFooter = win._buildFooter(el.$footerContainer);
+      const hasFooter = win._buildFooter(
+        el.$footerContainer,
+        winData,
+        el,
+      );
 
       if (hasFooter) {
         el.$box.addClass("b-xpopup_has-footer_true");
@@ -1705,7 +1956,11 @@
 
       win._applyBoxOptionClasses(winData, el);
 
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_CHANGE_AFTER);
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_CHANGE_AFTER,
+        undefined,
+        setContentContext,
+      );
 
       // ===================================================================
       // HISTORY API
@@ -1851,7 +2106,7 @@
       // ===================================================================
       // Кнопка "Назад"
       // ===================================================================
-      if (winData.parentId) {
+      if (_hasValue(winData.parentId)) {
         el.$boxAndBg.addClass("b-xpopup_has-parent-id");
         if (winData.opts.backBtn) {
           el.$boxAndBg.addClass("b-xpopup_has-back");
@@ -1908,7 +2163,7 @@
      */
     _cleanupWindowContent(winData, oldType) {
       const st = this.getStorage();
-      const el = st.getElements();
+      const el = st.getElements(winData.boxId);
 
       // Старая загрузка больше не актуальна: её ответ не должен
       // отрисоваться поверх нового контента.
@@ -1959,13 +2214,18 @@
      */
     _refreshWindowOptions(winData) {
       const st = this.getStorage();
-      const el = st.getElements();
+      const el = st.getElements(winData.boxId);
       const win = this;
+      const refreshContext = { winData: winData, elements: el };
 
       // Запоминаем размер до изменения шапки/подвала/опций
       win._captureResizeFrame(winData);
 
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_CHANGE_BEFORE);
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_CHANGE_BEFORE,
+        undefined,
+        refreshContext,
+      );
 
       el.$box.removeClass("b-xpopup_has-sticked");
       el.$headerContainer.removeClass("_sticked b-xpopup-stick-top");
@@ -2010,7 +2270,12 @@
         }
       }
 
-      const hasHeader = win._buildHeader(el.$headerContainer);
+      const hasHeader = win._buildHeader(
+        el.$headerContainer,
+        false,
+        winData,
+        el,
+      );
       if (hasHeader) {
         el.$box.addClass("b-xpopup_has-header_true");
         el.$box.removeClass("b-xpopup_has-header_false");
@@ -2035,7 +2300,7 @@
           $newActions.find(".b-xpopup__header-actions-items").show();
           // Пересчитываем позицию заново: шапка и размеры окна могли
           // измениться после update(), а меню осталось открытым.
-          win._positionHeaderActions();
+          win._positionHeaderActions(el);
         }
         if (actionsFocus) {
           if (actionsFocus.type === "toggler") {
@@ -2076,7 +2341,11 @@
         }
       }
 
-      const hasFooter = win._buildFooter(el.$footerContainer);
+      const hasFooter = win._buildFooter(
+        el.$footerContainer,
+        winData,
+        el,
+      );
       if (hasFooter) {
         el.$box.addClass("b-xpopup_has-footer_true");
         el.$box.removeClass("b-xpopup_has-footer_false");
@@ -2090,10 +2359,14 @@
       // Активируем действия в перестроенных шапке/подвале
       el.$container.find(".b-xpopup-action").xpopup();
 
-      win._updateBoxSize();
+      win._updateBoxSize(el, winData);
       win._syncDialogAria(winData, el);
 
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_CHANGE_AFTER);
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_CHANGE_AFTER,
+        undefined,
+        refreshContext,
+      );
     }
 
     /**
@@ -2121,8 +2394,14 @@
       const contentChanged =
         _hasOwn(options, "content") || hasHtml || _hasOwn(options, "type");
 
-      const currentWin = st.getCurrentWindow();
-      const isCurrent = !!currentWin && _isSameId(currentWin.id, winData.id);
+      const currentWin = st.getCurrentWindow(winData.boxId);
+      // Немедленно применяем изменения только к окну активного бокса.
+      // Окно неактивного бокса считается фоновым: его DOM обновится при
+      // следующем показе, а активный бокс не должен затрагиваться.
+      const isCurrent =
+        _isSameId(st.activeBoxId, winData.boxId) &&
+        !!currentWin &&
+        _isSameId(currentWin.id, winData.id);
 
       // Сохраняем изменения отдельным слоем с наивысшим приоритетом,
       // чтобы _rebuildWindowData() не затёр их старыми слоями.
@@ -2185,8 +2464,8 @@
 
       if (isCurrent) {
         if (contentChanged) {
-          st.setBoxNewWindow(winData.id);
-          this.fetchContent();
+          st.setBoxNewWindow(winData.id, winData.boxId);
+          this.fetchContent(winData.boxId);
         } else {
           this._refreshWindowOptions(winData);
         }
@@ -2198,9 +2477,10 @@
     /**
      * добавлен параметр errorMessage для передачи текста ошибки
      */
-    setWindowStatus(newStatus, errorMessage) {
-      const boxData = this.getStorage().getBox();
-      const el = this.getStorage().getElements();
+    setWindowStatus(newStatus, errorMessage, boxId) {
+      const st = this.getStorage();
+      const boxData = st.getBox(boxId);
+      const el = st.getElements(boxId);
 
       if (xpopupApi.isDebug())
         console.debug(
@@ -2232,18 +2512,22 @@
         );
       }
 
-      xpopupApi.emit(xpopupApi.EVENT_WINDOW_NEW_STATUS, {
-        newStatus: boxData.windowStatus,
-        oldStatus: oldStatus,
-      });
+      xpopupApi.emit(
+        xpopupApi.EVENT_WINDOW_NEW_STATUS,
+        {
+          newStatus: boxData.windowStatus,
+          oldStatus: oldStatus,
+        },
+        { winData: st.getCurrentWindow(boxId), elements: el },
+      );
       return true;
     }
 
-    _closeOnEsc(event) {
+    _closeOnEsc(event, boxId) {
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
+      const winData = st.getCurrentWindow(boxId);
 
-      if (winData.isFullScreen) {
+      if (winData && winData.isFullScreen) {
         //Если мы фуллскрин режиме (например, при просмотре галереи через плагин fotorama),
         //то по Esc не нужно закрывать окно.
         return false;
@@ -2282,18 +2566,24 @@
         return false;
       }
 
-      xpopupApi.emit(xpopupApi.EVENT_BOX_CLOSE_BEFORE);
+      const closeBoxId = winData.boxId;
+      const closeContext = { winData: winData, elements: el };
+      xpopupApi.emit(
+        xpopupApi.EVENT_BOX_CLOSE_BEFORE,
+        undefined,
+        closeContext,
+      );
 
       // Прерываем анимацию изменения размеров, если она ещё идёт
       win._cancelResizeAnimation(el);
 
-      const boxAnimPromise = win._updateBoxAnimation("box-close");
-      const bgAnimPromise = win._updateBgAnimation("box-close");
+      const boxAnimPromise = win._updateBoxAnimation("box-close", el, winData);
+      const bgAnimPromise = win._updateBgAnimation("box-close", el, winData);
 
       // Меняем статус только если есть хотя бы одна анимация
       if (boxAnimPromise || bgAnimPromise) {
-        win.setWindowStatus("closing");
-        boxCtrl.setBoxStatus("closing");
+        win.setWindowStatus("closing", null, closeBoxId);
+        boxCtrl.setBoxStatus("closing", closeBoxId);
       }
 
       // Если box-анимация отключена — мгновенно скрываем контейнер.
@@ -2305,7 +2595,11 @@
         });
       }
 
-      xpopupApi.emit(xpopupApi.EVENT_BOX_CLOSING);
+      xpopupApi.emit(
+        xpopupApi.EVENT_BOX_CLOSING,
+        undefined,
+        closeContext,
+      );
 
       // st.setBoxNewWindow(null);
 
@@ -2351,12 +2645,28 @@
       // Функция финального закрытия (удаление DOM, очистка событий)
       // ===================================================================
       const _finishClosingCallback = function () {
-        xpopupApi.emit(xpopupApi.EVENT_WINDOW_DISPOSE_BEFORE);
-        xpopupApi.emit(xpopupApi.EVENT_WINDOW_DISPOSE_AFTER);
+        const closeContext = { winData: winData, elements: el };
 
-        boxCtrl.setBoxStatus("closed");
-        xpopupApi.emit(xpopupApi.EVENT_BOX_CLOSE_AFTER);
-        xpopupApi.emit(xpopupApi.EVENT_BOX_CLOSED);
+        // dispose_before → очистка/возврат DOM контента → dispose_after
+        xpopupApi.emit(
+          xpopupApi.EVENT_WINDOW_DISPOSE_BEFORE,
+          undefined,
+          closeContext,
+        );
+        win._cleanupBoxElements(winData, el);
+        xpopupApi.emit(
+          xpopupApi.EVENT_WINDOW_DISPOSE_AFTER,
+          undefined,
+          closeContext,
+        );
+
+        boxCtrl.setBoxStatus("closed", winData.boxId);
+        xpopupApi.emit(
+          xpopupApi.EVENT_BOX_CLOSE_AFTER,
+          undefined,
+          closeContext,
+        );
+        xpopupApi.emit(xpopupApi.EVENT_BOX_CLOSED, undefined, closeContext);
 
         if (closePopup) {
           $boxContainer
@@ -2365,7 +2675,11 @@
           $boxHtmlContainer
             .removeClass("b-html-xpopup")
             .removeClass("b-html-xpopup_scrollable");
-          xpopupApi.emit(xpopupApi.EVENT_POPUP_CLOSED);
+          xpopupApi.emit(
+            xpopupApi.EVENT_POPUP_CLOSED,
+            undefined,
+            closeContext,
+          );
         }
         // Статус нужно снять ДО удаления бокса: после deleteBox() активным
         // становится другой бокс, и статус "closed" упал бы не на то окно.
@@ -2380,8 +2694,8 @@
             activeBeforeRemove === document.documentElement ||
             (closingBox && closingBox.contains(activeBeforeRemove)))
         );
-        win.setWindowStatus("closed");
-        win._removeBoxElements(winData);
+        win.setWindowStatus("closed", null, winData.boxId);
+        win._removeBoxElements(winData, { skipCleanup: true });
         delete el._returnFocus;
         if (shouldRestoreFocus) {
           _focusWithoutScroll(returnFocus);
@@ -2444,16 +2758,21 @@
       count = count > 1 ? count : 1;
 
       for (let i = 0; i < count; i++) {
-        const winData = st.getCurrentWindow();
-        if (!winData) {
+        const activeWinData = st.getCurrentWindow();
+        if (!activeWinData) {
           return false;
         }
 
-        const box = st.getBox();
+        const boxId = activeWinData.boxId;
+        const winData = activeWinData;
+        const box = st.getBox(boxId);
         const windows = box.windows || [];
-        const index = windows.findIndex((w) => w.id === winData.id);
+        const index = windows.findIndex((w) =>
+          _isSameId(w.id, winData.id),
+        );
         const hasParent =
-          !!winData.parentId && st.getWindowIndex(winData.parentId) !== -1;
+          _hasValue(winData.parentId) &&
+          st.getWindowIndex(winData.parentId, boxId) !== -1;
 
         // Корневое окно (нет родителя и оно первое в стеке) или единственное
         // окно бокса — закрываем бокс целиком.
@@ -2466,12 +2785,12 @@
           ? winData.parentId
           : (windows[index - 1] || windows[windows.length - 1]).id;
 
-        const el = st.getElements();
+        const el = st.getElements(boxId);
 
         // Запоминаем визуальный размер окна до disposeContent(): он убирает
         // контент текущего окна, и без этого следующий рендер родителя
         // замерил бы «схлопнувшийся» контейнер (одна шапка).
-        const nextWinData = st.getBoxWindow(nextWinId);
+        const nextWinData = st.getBoxWindow(nextWinId, boxId);
         if (nextWinData) {
           this._captureResizeFrame(nextWinData);
           el._resizeFramePrepared = true;
@@ -2480,18 +2799,28 @@
         // Освобождаем ресурсы окна (запрос, изображение) и возвращаем
         // detach-элементы контента на исходное место в документе
         this._invalidateFetch(winData);
-        xpopupApi.emit(xpopupApi.EVENT_WINDOW_DISPOSE_BEFORE);
+        const disposeContext = { winData: winData, elements: el };
+        xpopupApi.emit(
+          xpopupApi.EVENT_WINDOW_DISPOSE_BEFORE,
+          undefined,
+          disposeContext,
+        );
         const plugin = xpopupApi.pluginGetContentTypePlugin(winData.opts.type);
         if (plugin && typeof plugin.disposeContent === "function") {
           plugin.disposeContent(winData, el);
         }
-        xpopupApi.emit(xpopupApi.EVENT_WINDOW_DISPOSE_AFTER);
+        xpopupApi.emit(
+          xpopupApi.EVENT_WINDOW_DISPOSE_AFTER,
+          undefined,
+          disposeContext,
+        );
 
-        st.removeWindowFromBox(winData.id);
-        st.setCurWindow(nextWinId);
+        this._clearWindowEventCommands(winData);
+        st.removeWindowFromBox(winData.id, boxId);
+        st.setCurWindow(nextWinId, boxId);
 
-        // Перерисовываем родительское окно
-        xpopupApi.open({ id: nextWinId });
+        // Перерисовываем родительское окно в том же боксе
+        xpopupApi.open({ id: nextWinId, boxId: boxId });
       }
 
       return true;
@@ -2581,174 +2910,4 @@
 
   xpopupApi.registerPlugin("window_ctrl", new XpopupWindowCtrl());
 
-  /// Utilities ///
-
-  /**
-   * Формирует объект настроек, переданных для текущего окна в элементе окна .b-xpopup-data-container
-   *
-   * @param  {[type]} windowOptions      [description]
-   *   Содержит опции текущего экрана
-   * @return {[type]}
-   *   Объект настроек
-   */
-  function _extractContentOptions(winData) {
-    let contentOptions = null;
-
-    const content = winData.opts.html;
-
-    if (content) {
-      //Контент может прийти в разном виде. Попробуем найти в нём элемент, который может содержать data-аттрибуты с настройками окна.
-      //Такой элемент всегд имеет класс b-xpopup-data-container. Он может быть как корневым элементом, так и дочерним.
-      const $content = $(content);
-      let $dataContainer = $content.filter(".b-xpopup-data-container").first();
-      if ($dataContainer.length === 0) {
-        $dataContainer = $content.find(".b-xpopup-data-container").first();
-      }
-      if ($dataContainer.length > 0) {
-        contentOptions = _extractDataOptions($dataContainer);
-      }
-
-      const headerActionsSelector =
-        winData.opts.headerActionsSelector ||
-        (contentOptions && contentOptions.headerActionsSelector);
-      //Если передан селектор для поиска действий, отображаемых в шапке, то попробуем найти такие ссылки
-      if (headerActionsSelector) {
-        const $actionsLinks = $content.find(headerActionsSelector);
-        const actions = [];
-        $actionsLinks.each(function () {
-          const $actionLink = $(this);
-          const href = $actionLink.attr("href");
-          if (!href) {
-            return;
-          }
-          const title = $actionLink.attr("title") || $actionLink.html();
-          const action = {
-            url: href,
-            title: title,
-            data: $actionLink.data(),
-            classes: $actionLink.attr("class"),
-          };
-          actions.push(action);
-        });
-        if (actions.length > 0) {
-          contentOptions = contentOptions || {};
-          contentOptions.headerActions = actions;
-        }
-      }
-    }
-
-    return contentOptions;
-  }
-
-  /**
-   * Формирует объект настроек, переданных для текущего окна в виде дата-аттрибутов.
-   *
-   * замена $.type на typeof
-   *
-   * @param  {[type]} el      [description]
-   *   Содержит элемент, в котором нужно поискать дата-аттрибуты для окна
-   * @return {[type]}
-   *   Объект настроек, переданных в виде дата-аттрибутов el
-   */
-  function _extractDataOptions(el, elType) {
-    // замена $.type на typeof
-    if (typeof el !== "object" || el === null) {
-      return null;
-    }
-    const $el = $(el);
-    const data = $el.data();
-    // замена $.isEmptyObject на проверку количества ключей
-    if (Object.keys(data).length === 0) {
-      return null;
-    }
-
-    const pluginData = _extractPluginDataOptions(data, "xpopup");
-    return pluginData;
-  }
-
-  /**
-   * Формирует объект настроек, переданных для текущего плагина в виде дата-аттрибутов.
-   * Такие дата-аттрибуты имеют в названии префикс prefixToDelete (например, data-xpopup-width).
-   *
-   * Результирующий объект настроек включает в себя только те свойства, называния которых нач-ся с prefixToDelete.
-   * При этом из названий свойств результирующего объекта удаляется префикс.
-   * Также свойства со стоковыми значениями 'true', 'false' преобразуются в соотв. значение Boolean.
-   *
-   * Пример:
-   *
-   * ```javascript
-   * const origData = {xpopupWidth:600,xpopupHeight:'800', xpopupHeaderCaption:'Это пример', xpopupAnimation:'true', someOtherProp:'test',};
-   * const resData = _extractPluginDataOptions = function(origData, 'xpopup');
-   * //resData -> {width:600, height:'800', animation: true, headerCaption:'Это пример'}
-   * ```
-   *
-   * замена $.isEmptyObject на проверку количества ключей
-   *
-   * @param  {[object]} dataObject
-   * @return {[object]}
-   */
-  function _extractPluginDataOptions(dataObject, prefixToDelete) {
-    // замена $.isEmptyObject на проверку количества ключей
-    if (Object.keys(dataObject).length === 0) {
-      return {};
-    }
-
-    const o = {};
-    const prefixLength = prefixToDelete.length;
-
-    //Обработаем опции из дата аттрибутов
-    Object.keys(dataObject).forEach((key) => {
-      const value = dataObject[key];
-
-      //Проверим, начинается ли название свойства с префикса prefixToDelete
-      const prefix = key.slice(0, prefixLength);
-      if (prefix !== prefixToDelete) {
-        return;
-      }
-
-      let propName = key.slice(prefixLength); //remove xpopup prefix
-      propName = propName.charAt(0).toLowerCase() + propName.slice(1); //decapitalize prop name
-
-      if (value === "true" || value === "false") {
-        // o[propName] = new Boolean(value).valueOf();
-        o[propName] = value === "true";
-      } else {
-        o[propName] = value;
-      }
-    });
-
-    return o;
-  }
-
-  /**
-   * Парсит числовое значение ширины элемента из value.
-   * Если value имеет вид <число>%, то высчитывает значение относительно ширины окна.
-   *
-   * замена $.isNumeric на проверку typeof + isNaN
-   */
-  function _parseWidth(value, winWidth) {
-    if (typeof value === "undefined") return value;
-    if (typeof value === "number") return value; // уже число — не парсим
-
-    if (typeof value === "string" && value.endsWith("%")) {
-      return (parseInt(value) / 100) * winWidth;
-    }
-    return parseInt(value);
-  }
-
-  /**
-   * Парсит числовое значение высотоы элемента из value.
-   * Если value имеет вид <число>%, то высчитывает значение относительно высоты окна.
-   *
-   * замена $.isNumeric на проверку typeof + isNaN
-   */
-  function _parseHeight(value, winHeight) {
-    if (typeof value === "undefined") return value;
-    if (typeof value === "number") return value; // уже число — не парсим
-
-    if (typeof value === "string" && value.endsWith("%")) {
-      return (parseInt(value) / 100) * winHeight;
-    }
-    return parseInt(value);
-  }
 })(jQuery);

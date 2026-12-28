@@ -70,33 +70,17 @@
   }
 
   /**
-   * Парсит числовое значение ширины элемента из value.
-   * Если value имеет вид <число>%, то высчитывает значение относительно ширины окна.
+   * Парсит размер из value относительно базового размера (ширины или высоты).
+   * Если value имеет вид <число>%, то высчитывает процент от baseSize.
    *
    * замена $.isNumeric на проверку typeof + isNaN
    */
-  function _parseWidth(value, winWidth) {
+  function _parseSize(value, baseSize) {
     if (typeof value === "undefined") return value;
     if (typeof value === "number") return value; // уже число — не парсим
 
     if (typeof value === "string" && value.endsWith("%")) {
-      return (parseInt(value) / 100) * winWidth;
-    }
-    return parseInt(value);
-  }
-
-  /**
-   * Парсит числовое значение высотоы элемента из value.
-   * Если value имеет вид <число>%, то высчитывает значение относительно высоты окна.
-   *
-   * замена $.isNumeric на проверку typeof + isNaN
-   */
-  function _parseHeight(value, winHeight) {
-    if (typeof value === "undefined") return value;
-    if (typeof value === "number") return value; // уже число — не парсим
-
-    if (typeof value === "string" && value.endsWith("%")) {
-      return (parseInt(value) / 100) * winHeight;
+      return (parseInt(value) / 100) * baseSize;
     }
     return parseInt(value);
   }
@@ -112,11 +96,18 @@
   // Mixin контроллера окна: размеры окна, скроллбар и анимация resize.
   // Методы подключаются к XpopupWindowCtrl.prototype в xpopup_window_ctrl.js.
   mixins.window_size = {
-    _updateBoxSize() {
+    _updateBoxSize(el, winData) {
+      const st = this.getStorage();
+      el =
+        el ||
+        (winData && winData.boxId !== undefined
+          ? st.getElements(winData.boxId)
+          : st.getElements());
+      winData = winData || st.getCurrentWindow(el && el._boxId);
       //Если размер окна изменился, необходимо пересчитать размер popup
-      this._updateContainerSizes();
+      this._updateContainerSizes(false, el, winData);
       // Если изображение увеличено — пересчитываем границы панорамирования
-      this._refreshImageZoom();
+      this._refreshImageZoom(el);
     },
 
     _hasScrollBar(winHeight) {
@@ -129,9 +120,9 @@
      * overlay могут измениться при ресайзе/повороте экрана, поэтому
      * значение вычисляется заново и не кэшируется.
      */
-    _applyScrollbarCompensation() {
+    _applyScrollbarCompensation(elArg) {
       const st = this.getStorage();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
       if (!el.$boxContainer) return;
 
       el.$boxContainer.css("margin-right", "");
@@ -193,10 +184,10 @@
           win._cancelResizeAnimation(el);
           // Сначала компенсация скроллбара, затем замеры — чтобы геометрия
           // окна и зума считалась по финальной ширине.
-          win._applyScrollbarCompensation();
-          win._updateBoxSize();
+          win._applyScrollbarCompensation(el);
+          win._updateBoxSize(el);
         } else {
-          win._updateBoxSize();
+          win._updateBoxSize(el);
         }
       });
     },
@@ -227,8 +218,9 @@
      */
     _captureResizeFrame(winData) {
       const st = this.getStorage();
-      const el = st.getElements();
-      const box = st.getBox();
+      const boxId = winData && winData.boxId;
+      const el = st.getElements(boxId);
+      const box = st.getBox(boxId);
       const container = el && el.$container && el.$container[0];
 
       if (el._resizeFramePrepared) {
@@ -385,7 +377,7 @@
 
           // Один финальный пересчёт без анимации: синхронизирует размеры
           // на случай, если контент менялся во время движения окна.
-          win._updateBoxSize();
+          win._updateBoxSize(el);
           if (el.$contentContainer) {
             el._lastContentWidth = el.$contentContainer.outerWidth();
             el._lastContentHeight = el.$contentContainer.outerHeight();
@@ -397,11 +389,16 @@
       );
     },
 
-    _updateContainerSizes(isMobileInsetRetry) {
+    _updateContainerSizes(isMobileInsetRetry, elArg, winDataArg) {
       const win = this;
       const st = this.getStorage();
-      const winData = st.getCurrentWindow();
-      const el = st.getElements();
+      const el =
+        elArg ||
+        (winDataArg && winDataArg.boxId !== undefined
+          ? st.getElements(winDataArg.boxId)
+          : st.getElements());
+      const winData =
+        winDataArg || st.getCurrentWindow(el && el._boxId);
 
       if (!el.$container || !winData) {
         // Если $container пустой, значит _updateContainerSizes() был вызван при закрытии бокса.
@@ -481,29 +478,29 @@
       // ===================================================================
 
       if (winData.opts.minWidth) {
-        css.minWidth = _parseWidth(winData.opts.minWidth, winWidth);
+        css.minWidth = _parseSize(winData.opts.minWidth, winWidth);
         if (css.minWidth > winWidth) {
           css.minWidth = winWidth;
         }
       }
       if (winData.opts.width) {
-        css.width = _parseWidth(winData.opts.width, winWidth);
+        css.width = _parseSize(winData.opts.width, winWidth);
         if (css.width > winWidth) {
           css.width = winWidth;
         }
       }
       if (winData.opts.maxWidth) {
-        css.maxWidth = _parseWidth(winData.opts.maxWidth, winWidth);
+        css.maxWidth = _parseSize(winData.opts.maxWidth, winWidth);
       }
 
       if (winData.opts.minHeight) {
-        css.minHeight = _parseHeight(winData.opts.minHeight, winHeight);
+        css.minHeight = _parseSize(winData.opts.minHeight, winHeight);
       }
       if (winData.opts.height) {
-        css.height = _parseHeight(winData.opts.height, winHeight);
+        css.height = _parseSize(winData.opts.height, winHeight);
       }
       if (winData.opts.maxHeight) {
-        css.maxHeight = _parseHeight(winData.opts.maxHeight, winHeight);
+        css.maxHeight = _parseSize(winData.opts.maxHeight, winHeight);
       }
 
       // ===================================================================
@@ -545,7 +542,7 @@
           }
 
           if (!contentSize) {
-            contentSize = win._calcContentSize(css);
+            contentSize = win._calcContentSize(css, el);
             const hasContentSize =
               contentSize && Object.keys(contentSize).length > 0;
 
@@ -626,7 +623,7 @@
         if (fromFrame) {
           el._resizeFrom = fromFrame;
         }
-        win._updateContainerSizes(true);
+        win._updateContainerSizes(true, el, winData);
         return;
       }
 
@@ -866,7 +863,7 @@
 
       // После изменения размеров/позиции окна открытое меню действий
       // должно оставаться в пределах актуального viewport.
-      win._positionHeaderActions();
+      win._positionHeaderActions(el);
     },
 
     /**
@@ -874,9 +871,9 @@
      * @param  {[type]} obj [description]
      * @return {[type]}     [description]
      */
-    _calcContentSize(css) {
+    _calcContentSize(css, elArg) {
       const st = this.getStorage();
-      const el = st.getElements();
+      const el = elArg || st.getElements();
 
       if (!el.$content) {
         return {};

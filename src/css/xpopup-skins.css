@@ -120,10 +120,6 @@
    2.1. SKIN: DEFAULT
         Базовый светлый скин. Эталон для всех остальных.
    ============================================================ */
-.b-xpopup_skin_default {
-  
-}
-
 /* Бокс */
 .b-xpopup_skin_default.b-xpopup__box {
   padding-top: var(--xpopup__box_padding);
