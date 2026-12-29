@@ -619,6 +619,18 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   font-size: 22px;
 }
 
+/* Кнопка закрытия внутри контента (шапки нет): фон контента может быть
+   светлым (iframe, HTML), поэтому берём цвет текста контента скина, а не
+   цвет шапки (у некоторых скинов он белый — крестик терялся на белом). */
+.b-xpopup .b-xpopup__close_type_inside.b-xpopup__close_on-content {
+  color: var(--xpopup__content_color, #212529);
+}
+.b-xpopup
+  .b-xpopup__close_type_inside.b-xpopup__close_on-content
+  .b-xpopup-ico_close {
+  background-color: var(--xpopup__content_color, #212529);
+}
+
 /* ============================================================
    5.2 OUTSIDE — адаптивная кнопка закрытия
    Позиционируется рядом с верхним правым углом контейнера.

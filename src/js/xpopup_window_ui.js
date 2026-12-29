@@ -368,6 +368,10 @@
             if (hasHeader) {
               el.$closeBtn.appendTo($headerContainer);
             } else {
+              // Без шапки кнопка ложится на контент (iframe/HTML), который может
+              // быть светлым. Помечаем её, чтобы CSS взял контрастный цвет
+              // контента, а не цвет шапки скина (у vk/strong он белый).
+              el.$closeBtn.addClass("b-xpopup__close_on-content");
               el.$closeBtn.appendTo(el.$contentContainer);
             }
             break;

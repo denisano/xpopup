@@ -5972,3 +5972,163 @@ test("headerCaptionIsSelector resolves #id selectors inside content", () => {
   assert.equal($(".b-xpopup__header-caption").text(), "Заголовок");
   window.XPopup.close();
 });
+
+test("active box z-index stays on top when opening an image from a higher-id box", () => {
+  const { window } = createEnv();
+  const api = window.XPopup;
+  const base = {
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  api.open({
+    ...base,
+    id: "high-box-win",
+    type: "inline",
+    boxId: 30,
+    html: "<div>Box 30</div>",
+  });
+  const box30 = window.document.querySelector(".b-xpopup__box_box-id_30");
+  assert.ok(box30);
+  assert.equal(Number(box30.style.zIndex), 1000 + 10 * 30 + 1000);
+
+  // Автоопределяемое изображение открывается в зарезервированном боксе 20,
+  // который меньше boxId 30, но должен оказаться поверх него.
+  api.open({
+    ...base,
+    content: "photo.jpg",
+  });
+  const box20 = window.document.querySelector(".b-xpopup__box_box-id_20");
+  assert.ok(box20, "image box should be created");
+  assert.equal(api.getCurrentWindow().boxId, 20);
+  assert.equal(
+    Number(box30.style.zIndex),
+    1000 + 10 * 30,
+    "previous active box loses its +1000 active bonus",
+  );
+  assert.equal(Number(box20.style.zIndex), 1000 + 10 * 20 + 1000);
+  assert.ok(Number(box20.style.zIndex) > Number(box30.style.zIndex));
+
+  // Закрытие галереи возвращает активность и верхний z-index боксу 30.
+  api.close("box");
+  assert.equal(api.getCurrentWindow().boxId, 30);
+  assert.equal(Number(box30.style.zIndex), 1000 + 10 * 30 + 1000);
+  assert.equal(
+    window.document.querySelector(".b-xpopup__box_box-id_20"),
+    null,
+    "closed image box is removed",
+  );
+  api.close("box");
+});
+
+test("inside close button over content gets contrast class when there is no header", () => {
+  const { window } = createEnv();
+  const base = {
+    type: "inline",
+    closeBtnType: "inside",
+    boxAnimation: false,
+    bgAnimation: false,
+    resizeAnimation: false,
+  };
+
+  window.XPopup.open({ ...base, content: "<div>No header</div>" });
+  let close = window.document.querySelector(".b-xpopup__close");
+  assert.ok(close.classList.contains("b-xpopup__close_type_inside"));
+  assert.ok(close.classList.contains("b-xpopup__close_on-content"));
+  window.XPopup.close();
+
+  window.XPopup.open({
+    ...base,
+    content: "<div>With header</div>",
+    headerCaption: "Header",
+  });
+  close = window.document.querySelector(".b-xpopup__close");
+  assert.ok(close.classList.contains("b-xpopup__close_type_inside"));
+  assert.equal(close.classList.contains("b-xpopup__close_on-content"), false);
+  window.XPopup.close();
+
+  const css = fs.readFileSync(
+    path.join(ROOT, "src", "css", "xpopup.css"),
+    "utf8",
+  );
+  assert.match(css, /b-xpopup__close_on-content/);
+});
+
+test("iframe size-holder uses content area inner size", () => {
+  const { window, $ } = createEnv();
+  const originalCss = $.fn.css;
+  const originalHeight = $.fn.height;
+  const originalWidth = $.fn.width;
+  const originalOuterHeight = $.fn.outerHeight;
+
+  $.fn.css = function (...args) {
+    if (
+      args.length === 1 &&
+      (args[0] === "padding-top" || args[0] === "padding-bottom") &&
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__box")
+    ) {
+      return "0px";
+    }
+    return originalCss.apply(this, args);
+  };
+  $.fn.height = function (...args) {
+    if (args.length === 0 && this[0] && this[0].classList) {
+      if (this[0].classList.contains("b-xpopup__content")) return 300;
+      if (this[0].classList.contains("b-xpopup__content-container")) return 340;
+    }
+    return originalHeight.apply(this, args);
+  };
+  $.fn.width = function (...args) {
+    if (args.length === 0 && this[0] && this[0].classList) {
+      if (this[0].classList.contains("b-xpopup__content")) return 400;
+      if (this[0].classList.contains("b-xpopup__content-container")) return 440;
+    }
+    return originalWidth.apply(this, args);
+  };
+  $.fn.outerHeight = function (...args) {
+    if (
+      args.length === 0 &&
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__content-container")
+    ) {
+      return 340;
+    }
+    return originalOuterHeight.apply(this, args);
+  };
+
+  try {
+    window.XPopup.open({
+      type: "iframe",
+      content: "https://example.com/embed",
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    });
+    const iframe = window.document.querySelector(
+      ".b-xpopup__content iframe.b-xpopup__size-holder",
+    );
+    assert.ok(iframe);
+    assert.equal(
+      iframe.style.width,
+      "400px",
+      "holder uses content area width, not outer container",
+    );
+    assert.equal(
+      iframe.style.height,
+      "300px",
+      "holder uses content area height (excluding content padding)",
+    );
+  } finally {
+    $.fn.css = originalCss;
+    $.fn.height = originalHeight;
+    $.fn.width = originalWidth;
+    $.fn.outerHeight = originalOuterHeight;
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
+    }
+  }
+});

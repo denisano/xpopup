@@ -601,7 +601,6 @@
       const containerHeight = el.$container.height();
       const containerOuterHeight = el.$container.outerHeight();
       const containerWidth = el.$container.width();
-      const headerHeight = el.$header ? el.$header.height() : 0;
       const headerOuterHeight =
         isResponsive && el.$header ? el.$header.outerHeight() : 0;
       const footerOuterHeight =
@@ -645,13 +644,23 @@
       }
 
       // ===================================================================
-      // SIZE-HOLDER: применяем размеры попапа к элементу-держателю
+      // SIZE-HOLDER: применяем размеры области контента к держателю (iframe и т.п.)
+      // Берём внутренние (content-box) размеры .b-xpopup__content, а не всего
+      // контейнера: иначе padding контента скина добавляется к высоте iframe, и
+      // через ResizeObserver окно постепенно «ползёт» вверх до max-height.
       // ===================================================================
       const $sizeHolder = el.$container.find(".b-xpopup__size-holder");
       if ($sizeHolder.length > 0) {
+        const hasContentArea = !!(el.$contentContainer && el.$contentContainer.length);
+        const holderWidth = hasContentArea
+          ? el.$contentContainer.width()
+          : containerWidth;
+        const holderHeight = hasContentArea
+          ? el.$contentContainer.height()
+          : containerHeight;
         $sizeHolder.css({
-          width: containerWidth,
-          height: containerHeight - headerHeight,
+          width: holderWidth,
+          height: holderHeight,
         });
       }
 

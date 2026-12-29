@@ -114,7 +114,32 @@
       }
       const box = this.ensureBox(boxId);
       this.activeBoxId = box.id;
+      this.syncBoxZIndexes();
       return this.activeBoxId;
+    }
+
+    /**
+     * Пересчитывает z-index всех боксов. Базовый z-index зависит от id бокса
+     * (1000 + 10 * boxId), активный бокс дополнительно получает +1000 и всегда
+     * оказывается поверх остальных. Вызывается при смене активного бокса и при
+     * изменении состава боксов, чтобы ранее активный бокс не остался с устаревшим
+     * завышенным z-index поверх нового активного (например, галерея, открытая
+     * из бокса с большим id).
+     */
+    syncBoxZIndexes() {
+      for (let i = 0; i < this._boxes.length; i++) {
+        const box = this._boxes[i];
+        const elements = box && box.elements;
+        if (!elements) continue;
+        const isActive = _isSameId(this.activeBoxId, box.id);
+        const zIndex = 1000 + 10 * box.id + (isActive ? 1000 : 0);
+        if (elements.$box && elements.$box.length) {
+          elements.$box.css({ zIndex: zIndex });
+        }
+        if (elements.$bg && elements.$bg.length) {
+          elements.$bg.css({ zIndex: zIndex - 1 });
+        }
+      }
     }
 
     getBox(boxId) {
@@ -157,6 +182,7 @@
         } else {
           this.activeBoxId = undefined;
         }
+        this.syncBoxZIndexes();
       }
     }
 
