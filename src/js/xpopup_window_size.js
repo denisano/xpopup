@@ -882,6 +882,11 @@
       const $boxClone = el.$box.clone().css({
         visibility: "hidden",
       });
+      // Клон нужен только для замера ширины контента. Вложенные iframe при
+      // клонировании начали бы загружаться заново (и выполнять свои скрипты),
+      // поэтому гасим их src. Размеры iframe задаются атрибутами width/height
+      // или CSS и не зависят от содержимого, так что замер от этого не меняется.
+      $boxClone.find("iframe").attr("src", "about:blank");
       const $container = $boxClone.find(".b-xpopup__content-container");
       const $sizeEl = $container.find(".b-xpopup-size").first();
 

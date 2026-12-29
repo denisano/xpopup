@@ -5884,3 +5884,91 @@ test("window-level eventsCommands are scoped to their window and cleaned up", as
     JSON.stringify(["childDispose", "parentDispose"]),
   );
 });
+
+test("t() does not interpret $ replacement patterns in values", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
+
+  // $1 — без HTML-спецсимволов: проверяем именно подстановку replace.
+  const withGroup = api.t("Msg__Failed_to_load_Xurl", { "%url": "a$1b" });
+  assert.equal(withGroup, "Не удалось загрузить: <em>a$1b</em>");
+
+  // $& — символ & экранируется в &amp;, но $ должен остаться литеральным.
+  const withMatch = api.t("Msg__Failed_to_load_Xurl", {
+    "%url": "http://x/$&.jpg",
+  });
+  assert.equal(withMatch, "Не удалось загрузить: <em>http://x/$&amp;.jpg</em>");
+});
+
+test("emit() passes falsy data (0, false, empty string) to DOM handlers", () => {
+  const { window, $ } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
+  const received = [];
+
+  $(window.document).on("xpopup_test_falsy", function (e, apiArg, data) {
+    received.push(data);
+  });
+
+  api.emit("xpopup_test_falsy", 0);
+  api.emit("xpopup_test_falsy", false);
+  api.emit("xpopup_test_falsy", "");
+
+  assert.deepEqual(received, [0, false, ""]);
+});
+
+test("opening and closing a popup toggles b-body-xpopup on the body", () => {
+  const { window, $ } = createEnv();
+
+  window.XPopup.open({
+    type: "inline",
+    content: "<div>Body class</div>",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.ok($("body").hasClass("b-body-xpopup"), "body gets b-body-xpopup on open");
+
+  window.XPopup.close();
+  assert.ok(
+    !$("body").hasClass("b-body-xpopup"),
+    "body loses b-body-xpopup on close",
+  );
+});
+
+test("footerActionsHide hides the footer like footerHide", () => {
+  const { window, $ } = createEnv();
+  const base = {
+    type: "inline",
+    content: "<div>Footer</div>",
+    footerActions: [{ text: "OK", href: "#" }],
+    boxAnimation: false,
+    bgAnimation: false,
+  };
+
+  window.XPopup.open({ ...base, footerActionsHide: true });
+  assert.equal($(".b-xpopup__footer").length, 0, "footerActionsHide hides footer");
+  window.XPopup.close();
+
+  window.XPopup.open({ ...base, footerHide: true });
+  assert.equal($(".b-xpopup__footer").length, 0, "footerHide hides footer");
+  window.XPopup.close();
+
+  window.XPopup.open({ ...base });
+  assert.equal($(".b-xpopup__footer").length, 1, "footer renders by default");
+  window.XPopup.close();
+});
+
+test("headerCaptionIsSelector resolves #id selectors inside content", () => {
+  const { window, $ } = createEnv();
+
+  window.XPopup.open({
+    type: "inline",
+    content: '<div><div id="cap"><b>Заголовок</b></div><p>Текст</p></div>',
+    headerCaptionIsSelector: true,
+    headerCaption: "#cap",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+
+  assert.equal($(".b-xpopup__header-caption").text(), "Заголовок");
+  window.XPopup.close();
+});

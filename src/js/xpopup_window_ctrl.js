@@ -12,6 +12,13 @@
   let _fetchSeq = 0; //поколение загрузки контента для отсечения устаревших колбэков
   let _dialogTitleSeq = 0; //уникальные id заголовков для aria-labelledby
 
+  // Автоопределяемые изображения открываются в зарезервированном боксе с высоким
+  // z-index (см. _buildBoxElements: 1000 + 10 * boxId), чтобы полноэкранная
+  // галерея всегда оказывалась поверх остальных попапов. Номер зарезервирован
+  // «сверху»: пользовательские боксы (boxId: 1..N или 'next') обычно занимают
+  // меньшие номера, поэтому в обычном сценарии коллизий не возникает.
+  const IMAGE_BOX_ID = 20;
+
   // Хелпер отмены WAAPI-анимации определён в xpopup_window_size.js.
   // Нужен при удалении бокса, когда его анимации уже не имеют смысла.
   const { cancelWaapi: _cancelWaapi } = xpopupApi._windowCtrlAnim;
@@ -331,6 +338,11 @@
       el.$boxContainer.css({
         overflow: "hidden",
       });
+      // Класс b-body-xpopup (см. xpopup.css) добавляет контейнеру
+      // position: relative и z-index: 1 — создаёт stacking-context, чтобы
+      // fixed-бокс гарантированно рисовался поверх контента страницы. Снимается
+      // при закрытии последнего бокса в _finishClosingCallback.
+      el.$boxContainer.addClass("b-body-xpopup");
 
       // ===================================================================
       // Z-INDEX
@@ -842,7 +854,7 @@
       data.contentOptions = xpopupApi.getUtils().extractContentOptions(data);
 
       //Получим результирующие опции для отображения окна
-      data.opts = this._buildWindowResultOptions(data, true);
+      data.opts = this._buildWindowResultOptions(data);
 
       //Получим исходные входные данные (для генерации id окна)
       data.initial = {
@@ -903,11 +915,11 @@
     _rebuildWindowData(winData) {
       //Получим предварительные опции для отображения окна
       //Это необходимо, чтобы далее проверить winData.opts.html
-      winData.opts = this._buildWindowResultOptions(winData, true);
+      winData.opts = this._buildWindowResultOptions(winData);
 
       winData.contentOptions = xpopupApi.getUtils().extractContentOptions(winData);
       //Получим результирующие опции для отображения окна
-      winData.opts = this._buildWindowResultOptions(winData, true);
+      winData.opts = this._buildWindowResultOptions(winData);
 
       this._syncWindowEventCommands(winData);
 
@@ -1165,7 +1177,7 @@
         return winData.autoDetectedOptions;
       }
 
-      const imageRegexp = /.(gif|png|jp(e|g|eg)|bmp|ico|webp|jxr|svg)(\?.*)?$/i; // name.jpg, name.png?t=34
+      const imageRegexp = /\.(gif|png|jp(e|g|eg)|bmp|ico|webp|jxr|svg)(\?.*)?$/i; // name.jpg, name.png?t=34
       const schemaRegexp = /^(\/|http:|https:)/; // http:, https:, /
       const inlineContentRegexp = /^#/; // Селектор inline-контента начинается с #
       const javascriptProtocolRegexp = /^javascript:/; // javascript:void(0) и подобное
@@ -1230,7 +1242,7 @@
           // Проверяем, является ли контент изображением
           if (imageRegexp.test(o.content)) {
             o.type = "image";
-            o.boxId = 20; // Специальный boxId для изображений
+            o.boxId = IMAGE_BOX_ID; // Зарезервированный бокс поверх остальных
           }
           // Проверяем, является ли это селектором inline-контента
           else if (inlineContentRegexp.test(o.content)) {

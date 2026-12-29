@@ -13,27 +13,27 @@
      */
     constructor() {
       this.EVENT_NS = ".xpopup";
-      this.EVENT_BOX_NEW_STATUS = "xpopup_box_new_status"; //Перед тем как бокс откроется (первый раз)
-      this.EVENT_BOX_OPEN_BEFORE = "xpopup_box_open_before"; //Перед тем как бокс откроется (первый раз)
-      this.EVENT_BOX_OPEN_AFTER = "xpopup_box_open_after"; //После того как бокс открыт
-      this.EVENT_BOX_CLOSE_BEFORE = "xpopup_box_close_before"; //Перед тем как бокс закроется
-      this.EVENT_BOX_CLOSING = "xpopup_box_closing"; //Перед тем как бокс закроется
-      this.EVENT_BOX_CLOSE_AFTER = "xpopup_box_close_after"; //После того как бокс закрыт
-      this.EVENT_BOX_CLOSED = "xpopup_box_closed"; //После того как бокс закрыт
-      this.EVENT_POPUP_CLOSED = "xpopup_popup_closed"; //После того как все боксы были закрыты
-      this.EVENT_WINDOW_SETTINGS_ALTER = "xpopup_window_settings_alter";
-      this.EVENT_WINDOW_CHANGE_BEFORE = "xpopup_window_change_before"; //Перед тем как размре бокса будут изменен
-      this.EVENT_WINDOW_NEW_STATUS = "xpopup_window_new_status"; //Перед тем как размре бокса будут изменен
+      this.EVENT_BOX_NEW_STATUS = "xpopup_box_new_status"; //Смена статуса бокса (opening/opened/closing/closed)
+      this.EVENT_BOX_OPEN_BEFORE = "xpopup_box_open_before"; //Перед открытием бокса
+      this.EVENT_BOX_OPEN_AFTER = "xpopup_box_open_after"; //После открытия бокса
+      this.EVENT_BOX_CLOSE_BEFORE = "xpopup_box_close_before"; //Перед закрытием бокса
+      this.EVENT_BOX_CLOSING = "xpopup_box_closing"; //Бокс начал закрываться
+      this.EVENT_BOX_CLOSE_AFTER = "xpopup_box_close_after"; //После закрытия бокса (DOM ещё на месте)
+      this.EVENT_BOX_CLOSED = "xpopup_box_closed"; //Бокс закрыт и удалён из DOM
+      this.EVENT_POPUP_CLOSED = "xpopup_popup_closed"; //Все боксы закрыты
+      this.EVENT_WINDOW_SETTINGS_ALTER = "xpopup_window_settings_alter"; //Плагины изменяют опции окна
+      this.EVENT_WINDOW_CHANGE_BEFORE = "xpopup_window_change_before"; //Перед изменением контента/опций окна
+      this.EVENT_WINDOW_NEW_STATUS = "xpopup_window_new_status"; //Смена статуса окна (loading/ready/error/closing)
       this.EVENT_WINDOW_RENDER_CONTENT_BEFORE =
-        "xpopup_window_render_content_before"; //Перед тем как размре бокса будут изменен
-      this.EVENT_WINDOW_DISPOSE_BEFORE = "xpopup_window_dispose_before"; //Перед тем как размре бокса будут изменен
-      this.EVENT_WINDOW_DISPOSE_AFTER = "xpopup_window_dispose_after"; //Перед тем как размре бокса будут изменен
-      this.EVENT_WINDOW_CHANGE_AFTER = "xpopup_window_change_after"; //Перед тем как размре бокса будут изменен
-      this.EVENT_WINDOW_LOADING = "xpopup_window_loading"; //После того как новый контент добавлен в бокс
-      this.EVENT_WINDOW_READY = "xpopup_window_ready"; //После того как новый контент добавлен в бокс
-      this.EVENT_WINDOW_AJAX_SUCCESS = "xpopup_window_ajax_success"; //После того как новый контент добавлен в бокс
+        "xpopup_window_render_content_before"; //Перед вставкой контента в DOM
+      this.EVENT_WINDOW_DISPOSE_BEFORE = "xpopup_window_dispose_before"; //Перед освобождением ресурсов окна
+      this.EVENT_WINDOW_DISPOSE_AFTER = "xpopup_window_dispose_after"; //После освобождения ресурсов окна
+      this.EVENT_WINDOW_CHANGE_AFTER = "xpopup_window_change_after"; //После изменения контента/опций окна
+      this.EVENT_WINDOW_LOADING = "xpopup_window_loading"; //Окно перешло в состояние загрузки
+      this.EVENT_WINDOW_READY = "xpopup_window_ready"; //Окно готово (контент отображён)
+      this.EVENT_WINDOW_AJAX_SUCCESS = "xpopup_window_ajax_success"; //AJAX-контент успешно загружен
       this.EVENT_WINDOW_AJAX_REQUEST_BEFORE =
-        "xpopup_window_ajax_request_before"; //После того как новый контент добавлен в бокс
+        "xpopup_window_ajax_request_before"; //Перед отправкой AJAX-запроса
 
       // Стек активных контекстов хуков (для getWindowData(true) и
       // безопасных вложенных вызовов pluginInvokeAll).
@@ -301,11 +301,13 @@
       // Replace placeholders
       let result = translated;
       Object.keys(processedArgs).forEach((key) => {
-        // Escape special regex characters in the key
+        // Escape special regex characters in the key.
         const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        // Значение подставляем через колбэк, чтобы спецсимволы replace
+        // ($&, $1, $`, $' и т.п.) в самом значении не интерпретировались.
         result = result.replace(
           new RegExp(escapedKey, "g"),
-          processedArgs[key],
+          () => processedArgs[key],
         );
       });
 
@@ -1276,15 +1278,16 @@
 
       this.pluginInvokeAll(hook, data, context);
 
-      if (data) {
-        const args = [this, data];
+      // data проверяем на undefined, а не на истинность: значения 0/false/""
+      // — это валидный payload, и DOM-обработчики должны его получать.
+      const args = [this];
+      if (data !== undefined) {
+        args.push(data);
         if (context) args.push(context);
-        $(document).trigger(eventName, args);
       } else if (context) {
-        $(document).trigger(eventName, [this, undefined, context]);
-      } else {
-        $(document).trigger(eventName, [this]);
+        args.push(undefined, context);
       }
+      $(document).trigger(eventName, args);
     }
   })(); ///xpopupApi end
 

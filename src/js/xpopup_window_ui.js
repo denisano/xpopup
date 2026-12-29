@@ -36,11 +36,11 @@
         let headerClasses = "b-xpopup__header";
 
         if (caption) {
-          if (
-            captionIsSelector &&
+          // Селектором считаем строку, начинающуюся с "." или "#".
+          const captionIsSelectorString =
             typeof caption === "string" &&
-            caption.charAt(0) === "."
-          ) {
+            (caption.charAt(0) === "." || caption.charAt(0) === "#");
+          if (captionIsSelector && captionIsSelectorString) {
             caption = $(caption, winData.opts.html).html();
           } else {
             caption =
@@ -772,9 +772,12 @@
       $(appendTo).children(".b-xpopup__footer").remove();
       el.$footer = null;
 
+      // Подвал скрывается опцией footerHide; footerActionsHide оставлен как
+      // симметричный headerActionsHide алиас (см. defaults в jquery.xpopup.js).
       if (
         Array.isArray(winData.opts.footerActions) &&
-        !winData.opts.footerHide
+        !winData.opts.footerHide &&
+        !winData.opts.footerActionsHide
       ) {
         const $footer = $("<div>").addClass("b-xpopup__footer");
 
