@@ -6610,3 +6610,47 @@ test("imageThumbnails is disabled by default and hidden for a single image", () 
     null,
   );
 });
+
+test("drawer close animation slides out to the anchored edge", async () => {
+  const expected = {
+    left: ["translateX(0)", "translateX(-100%)"],
+    right: ["translateX(0)", "translateX(100%)"],
+    top: ["translateY(0)", "translateY(-100%)"],
+    bottom: ["translateY(0)", "translateY(100%)"],
+  };
+  for (const position of Object.keys(expected)) {
+    const { window } = createEnv();
+    const calls = stubAnimations(window);
+    window.XPopup.open({
+      type: "inline",
+      html: "<p>" + position + "</p>",
+      position: position,
+      width: 300,
+      boxAnimationOpen: "fade-in",
+      boxAnimationClose: "fade-out",
+      bgAnimation: false,
+      resizeAnimation: false,
+    });
+    calls.length = 0;
+    window.XPopup.close();
+    await wait(20);
+    assert.ok(
+      calls.some(
+        (c) =>
+          c.keyframes &&
+          c.keyframes[1] &&
+          c.keyframes[1].transform === expected[position][1],
+      ),
+      position + " close should slide out to its edge",
+    );
+    window.close();
+  }
+});
+
+test("drawer CSS removes radius on the anchored edge", () => {
+  const css = fs.readFileSync(path.join(ROOT, "src", "css", "xpopup.css"), "utf8");
+  assert.match(css, /b-xpopup_position_left[\s\S]*border-top-left-radius: 0 !important/);
+  assert.match(css, /b-xpopup_position_right[\s\S]*border-top-right-radius: 0 !important/);
+  assert.match(css, /b-xpopup_position_top[\s\S]*border-top-left-radius: 0 !important/);
+  assert.match(css, /b-xpopup_position_bottom[\s\S]*border-bottom-left-radius: 0 !important/);
+});

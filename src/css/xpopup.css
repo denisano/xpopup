@@ -1768,3 +1768,44 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
     border-color: Highlight;
   }
 }
+
+/* У панелей, прижатых к краю экрана, внешняя сторона без скруглений. */
+.b-xpopup__box.b-xpopup_position_left .b-xpopup__content-container,
+.b-xpopup__box.b-xpopup_position_left .b-xpopup__header,
+.b-xpopup__box.b-xpopup_position_left .b-xpopup__header-container,
+.b-xpopup__box.b-xpopup_position_left .b-xpopup__footer,
+.b-xpopup__box.b-xpopup_position_left .b-xpopup__footer-container,
+.b-xpopup__box.b-xpopup_position_left .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+}
+
+.b-xpopup__box.b-xpopup_position_right .b-xpopup__content-container,
+.b-xpopup__box.b-xpopup_position_right .b-xpopup__header,
+.b-xpopup__box.b-xpopup_position_right .b-xpopup__header-container,
+.b-xpopup__box.b-xpopup_position_right .b-xpopup__footer,
+.b-xpopup__box.b-xpopup_position_right .b-xpopup__footer-container,
+.b-xpopup__box.b-xpopup_position_right .b-xpopup__content {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+.b-xpopup__box.b-xpopup_position_top .b-xpopup__content-container,
+.b-xpopup__box.b-xpopup_position_top .b-xpopup__header,
+.b-xpopup__box.b-xpopup_position_top .b-xpopup__header-container,
+.b-xpopup__box.b-xpopup_position_top .b-xpopup__footer,
+.b-xpopup__box.b-xpopup_position_top .b-xpopup__footer-container,
+.b-xpopup__box.b-xpopup_position_top .b-xpopup__content {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+.b-xpopup__box.b-xpopup_position_bottom .b-xpopup__content-container,
+.b-xpopup__box.b-xpopup_position_bottom .b-xpopup__header,
+.b-xpopup__box.b-xpopup_position_bottom .b-xpopup__header-container,
+.b-xpopup__box.b-xpopup_position_bottom .b-xpopup__footer,
+.b-xpopup__box.b-xpopup_position_bottom .b-xpopup__footer-container,
+.b-xpopup__box.b-xpopup_position_bottom .b-xpopup__content {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+}
