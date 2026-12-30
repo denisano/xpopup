@@ -3142,7 +3142,7 @@ test("resizeAnimation animates update() size changes by default", () => {
       this[0].classList &&
       this[0].classList.contains("b-xpopup__content-container")
     ) {
-      return hasNewContent() ? 200 : 120;
+      return hasNewContent() ? 170 : 120;
     }
     return originalOuterHeight.apply(this, args);
   };
@@ -3169,11 +3169,11 @@ test("resizeAnimation animates update() size changes by default", () => {
 
     const rectFor = (isNew) => ({
       width: isNew ? 420 : 300,
-      height: isNew ? 200 : 120,
-      top: isNew ? 284 : 324,
+      height: isNew ? 170 : 120,
+      top: isNew ? 299 : 324,
       left: 0,
       right: isNew ? 420 : 300,
-      bottom: isNew ? 484 : 444,
+      bottom: isNew ? 469 : 444,
     });
     container.getBoundingClientRect = () => rectFor(hasNewContent());
 
@@ -3181,7 +3181,7 @@ test("resizeAnimation animates update() size changes by default", () => {
 
     assert.equal(containerCalls().length, 1);
     const animation = containerCalls()[0];
-    const newTop = (window.innerHeight - 200) / 2;
+    const newTop = (window.innerHeight - 170) / 2;
     assert.equal(animation.timing.duration, 280);
     assert.equal(animation.timing.easing, "cubic-bezier(0.2, 0, 0, 1)");
     assert.deepEqual(JSON.parse(JSON.stringify(animation.keyframes)), [
@@ -3192,10 +3192,10 @@ test("resizeAnimation animates update() size changes by default", () => {
         maxHeight: "120px",
       },
       {
-        height: "200px",
+        height: "170px",
         top: newTop + "px",
-        minHeight: "200px",
-        maxHeight: "200px",
+        minHeight: "170px",
+        maxHeight: "170px",
       },
     ]);
 
@@ -3685,7 +3685,7 @@ test("resizeAnimation moves outside close button together with window", () => {
       this[0].classList &&
       this[0].classList.contains("b-xpopup__content-container")
     ) {
-      return hasNewContent() ? 200 : 120;
+      return hasNewContent() ? 170 : 120;
     }
     return originalOuterHeight.apply(this, args);
   };
@@ -3707,11 +3707,11 @@ test("resizeAnimation moves outside close button together with window", () => {
     ) {
       return {
         width: isNew ? 420 : 300,
-        height: isNew ? 200 : 120,
-        top: isNew ? 284 : 324,
+        height: isNew ? 170 : 120,
+        top: isNew ? 299 : 324,
         left: 0,
         right: isNew ? 420 : 300,
-        bottom: isNew ? 484 : 444,
+        bottom: isNew ? 469 : 444,
       };
     }
     if (
@@ -3722,9 +3722,9 @@ test("resizeAnimation moves outside close button together with window", () => {
         width: 30,
         height: 30,
         left: isNew ? 435 : 315,
-        top: isNew ? 50 : 90,
+        top: isNew ? 65 : 90,
         right: isNew ? 465 : 345,
-        bottom: isNew ? 80 : 120,
+        bottom: isNew ? 95 : 120,
       };
     }
     return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
@@ -3753,7 +3753,7 @@ test("resizeAnimation moves outside close button together with window", () => {
     assert.equal(buttonAnim.timing.duration, 280);
     assert.equal(buttonAnim.timing.easing, "cubic-bezier(0.2, 0, 0, 1)");
     assert.deepEqual(JSON.parse(JSON.stringify(buttonAnim.keyframes)), [
-      { translate: "0px 40px" },
+      { translate: "0px 25px" },
       { translate: "0px 0px" },
     ]);
   } finally {
@@ -3800,7 +3800,7 @@ test("resizeAnimation ignores ResizeObserver and cancels on window resize", asyn
       this[0].classList &&
       this[0].classList.contains("b-xpopup__content-container")
     ) {
-      return hasNewContent() ? 200 : 120;
+      return hasNewContent() ? 170 : 120;
     }
     return originalOuterHeight.apply(this, args);
   };
@@ -3819,11 +3819,11 @@ test("resizeAnimation ignores ResizeObserver and cancels on window resize", asyn
     );
     container.getBoundingClientRect = () => ({
       width: hasNewContent() ? 420 : 300,
-      height: hasNewContent() ? 200 : 120,
-      top: hasNewContent() ? 284 : 324,
+      height: hasNewContent() ? 170 : 120,
+      top: hasNewContent() ? 299 : 324,
       left: 0,
       right: hasNewContent() ? 420 : 300,
-      bottom: hasNewContent() ? 484 : 444,
+      bottom: hasNewContent() ? 469 : 444,
     });
 
     window.XPopup.update({ html: '<div class="resize-new">New</div>' });
@@ -6849,7 +6849,7 @@ test("resizeAnimation uses softer ease-in-out when shrinking height", () => {
       this[0].classList &&
       this[0].classList.contains("b-xpopup__content-container")
     ) {
-      return hasNewContent() ? 120 : 240;
+      return hasNewContent() ? 140 : 180;
     }
     return originalOuterHeight.apply(this, args);
   };
@@ -6867,8 +6867,8 @@ test("resizeAnimation uses softer ease-in-out when shrinking height", () => {
     );
     const rectFor = (isNew) => ({
       width: 320,
-      height: isNew ? 120 : 240,
-      top: isNew ? (window.innerHeight - 120) / 2 : (window.innerHeight - 240) / 2,
+      height: isNew ? 140 : 180,
+      top: isNew ? (window.innerHeight - 140) / 2 : (window.innerHeight - 180) / 2,
       left: 0,
       right: 320,
       bottom: 0,
@@ -6879,8 +6879,8 @@ test("resizeAnimation uses softer ease-in-out when shrinking height", () => {
     assert.equal(containerCalls().length, 1);
     const animation = containerCalls()[0];
     assert.equal(animation.timing.easing, "cubic-bezier(0.4, 0, 0.2, 1)");
-    assert.equal(animation.keyframes[0].height, "240px");
-    assert.equal(animation.keyframes[1].height, "120px");
+    assert.equal(animation.keyframes[0].height, "180px");
+    assert.equal(animation.keyframes[1].height, "140px");
     window.XPopup.close();
   } finally {
     $.fn.css = originalCss;
@@ -6889,4 +6889,121 @@ test("resizeAnimation uses softer ease-in-out when shrinking height", () => {
       window.XPopup.close();
     }
   }
+});
+
+test("resizeAnimation skips large height jumps and out-of-viewport windows", () => {
+  function countContainerAnimations({ oldH, newH, oldTop, newTop }) {
+    const { window, $ } = createEnv({
+      body: `<div id="pop-resize-skip" style="display:none">Old</div>`,
+    });
+    const calls = stubAnimations(window, {
+      finish: () => new Promise(() => {}),
+    });
+    const originalCss = $.fn.css;
+    const originalOuterHeight = $.fn.outerHeight;
+    const hasNewContent = () =>
+      !!window.document.querySelector(".b-xpopup__content .resize-skip-new");
+    $.fn.css = function (...args) {
+      if (
+        args.length === 1 &&
+        (args[0] === "padding-top" || args[0] === "padding-bottom") &&
+        this[0] &&
+        this[0].classList &&
+        this[0].classList.contains("b-xpopup__box")
+      ) {
+        return "0px";
+      }
+      return originalCss.apply(this, args);
+    };
+    $.fn.outerHeight = function (...args) {
+      if (
+        this[0] &&
+        this[0].classList &&
+        this[0].classList.contains("b-xpopup__content-container")
+      ) {
+        return hasNewContent() ? newH : oldH;
+      }
+      return originalOuterHeight.apply(this, args);
+    };
+
+    try {
+      window.XPopup.open({
+        type: "inline",
+        content: "#pop-resize-skip",
+        headerCaption: "Old",
+        boxAnimation: false,
+        bgAnimation: false,
+      });
+      const container = window.document.querySelector(
+        ".b-xpopup__content-container",
+      );
+      container.getBoundingClientRect = () => {
+        const isNew = hasNewContent();
+        const h = isNew ? newH : oldH;
+        const top = isNew ? newTop : oldTop;
+        return {
+          width: 320,
+          height: h,
+          top,
+          left: 0,
+          right: 320,
+          bottom: top + h,
+        };
+      };
+      window.XPopup.update({
+        html: '<div class="resize-skip-new">New</div>',
+      });
+      return calls.filter((c) =>
+        c.target.classList.contains("b-xpopup__content-container"),
+      ).length;
+    } finally {
+      $.fn.css = originalCss;
+      $.fn.outerHeight = originalOuterHeight;
+      if (window.XPopup.isOpen()) {
+        window.XPopup.close();
+      }
+      window.close();
+    }
+  }
+
+  // Разница высот 280px > 10% viewport (76.8px) — без анимации
+  assert.equal(
+    countContainerAnimations({
+      oldH: 120,
+      newH: 400,
+      oldTop: 324,
+      newTop: 184,
+    }),
+    0,
+  );
+  // Старое окно выходит за пределы viewport (bottom 900 > 768)
+  assert.equal(
+    countContainerAnimations({
+      oldH: 900,
+      newH: 120,
+      oldTop: 0,
+      newTop: 324,
+    }),
+    0,
+  );
+  // Новое окно выходит за пределы viewport
+  assert.equal(
+    countContainerAnimations({
+      oldH: 120,
+      newH: 900,
+      oldTop: 324,
+      newTop: 0,
+    }),
+    0,
+  );
+  // Небольшое изменение в пределах viewport — анимируется
+  assert.equal(
+    countContainerAnimations({
+      oldH: 120,
+      newH: 170,
+      oldTop: 324,
+      newTop: 299,
+    }),
+    1,
+  );
 });

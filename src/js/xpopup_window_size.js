@@ -16,6 +16,9 @@
   // ease-out: окно не «схлопывается» рывком в первые кадры анимации.
   const RESIZE_ANIMATION_EASING_SHRINK = "cubic-bezier(0.4, 0, 0.2, 1)";
   const RESIZE_ANIMATION_MIN_DELTA = 1; // px: меньшие изменения не анимируем
+  // Слишком большая разница высот (от высоты viewport) анимируется некрасиво:
+  // окно резко меняет размер и «прыгает» — в таком случае меняем мгновенно.
+  const RESIZE_ANIMATION_MAX_HEIGHT_DELTA_RATIO = 0.1;
 
   function _prefersReducedMotion() {
     return !!(
@@ -788,24 +791,44 @@
         containerRect = toRect;
         const toTop = _getContainerTop(containerEl);
         if (toRect && toRect.width > 0 && toRect.height > 0) {
-          // Переводим прежнюю визуальную верхнюю границу в CSS top
-          // относительно актуального padding бокса, чтобы окно не прыгало
-          // в начале, если padding изменился вместе со скином/опциями.
-          const offsetTop = toRect.top - toTop;
-          // Если старое высокое окно было прокручено, его верх ушёл за
-          // пределы viewport (отрицательный rect.top). Не начинаем анимацию
-          // из-за экрана: стартуем от верхней границы viewport.
-          resizeFromTop = Math.max(fromFrame.rectTop, 0) - offsetTop;
-          if (
-            Math.abs(toRect.height - fromFrame.height) >=
-              RESIZE_ANIMATION_MIN_DELTA ||
-            Math.abs(toRect.top - fromFrame.rectTop) >=
-              RESIZE_ANIMATION_MIN_DELTA
-          ) {
-            resizeTo = {
-              height: toRect.height,
-              top: toTop,
-            };
+          const viewportHeight =
+            window.innerHeight ||
+            (document.documentElement &&
+              document.documentElement.clientHeight) ||
+            winHeight;
+          const oldRectBottom = fromFrame.rectTop + fromFrame.height;
+          const newRectBottom = toRect.top + toRect.height;
+          const outOfViewport =
+            fromFrame.rectTop < -0.5 ||
+            oldRectBottom > viewportHeight + 0.5 ||
+            toRect.top < -0.5 ||
+            newRectBottom > viewportHeight + 0.5;
+          const heightDelta = Math.abs(
+            toRect.height - fromFrame.height,
+          );
+          const tooLargeHeightDelta =
+            heightDelta >
+            viewportHeight * RESIZE_ANIMATION_MAX_HEIGHT_DELTA_RATIO + 0.5;
+
+          // Если окно не помещается в viewport или высота меняется слишком
+          // сильно (больше 10% высоты экрана), анимация выглядит рвано —
+          // применяем новый размер сразу.
+          if (!outOfViewport && !tooLargeHeightDelta) {
+            // Переводим прежнюю визуальную верхнюю границу в CSS top
+            // относительно актуального padding бокса, чтобы окно не прыгало
+            // в начале, если padding изменился вместе со скином/опциями.
+            const offsetTop = toRect.top - toTop;
+            resizeFromTop = fromFrame.rectTop - offsetTop;
+            if (
+              heightDelta >= RESIZE_ANIMATION_MIN_DELTA ||
+              Math.abs(toRect.top - fromFrame.rectTop) >=
+                RESIZE_ANIMATION_MIN_DELTA
+            ) {
+              resizeTo = {
+                height: toRect.height,
+                top: toTop,
+              };
+            }
           }
         }
       }
