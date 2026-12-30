@@ -74,6 +74,7 @@
   // Запоминаем исходные inert/aria-hidden у элементов фона, чтобы точно
   // восстановить их после закрытия последнего бокса.
   const _inertRecords = new Map();
+  let _inertStateSignature = null;
 
   function _isElementHidden(el) {
     if (!el || !el.isConnected) return true;
@@ -287,22 +288,42 @@
      */
     _syncBackgroundInert() {
       if (typeof document === "undefined" || !document.body) return;
-      _restoreInertRecords();
 
       const st = this.getStorage();
-      const boxes = (st._boxes || []).filter(function (box) {
-        return (
-          box &&
-          box.elements &&
-          box.elements.$box &&
-          box.elements.$box.length &&
-          box.elements.$box[0] &&
-          box.elements.$box[0].isConnected
-        );
-      });
-      if (!boxes.length) return;
+      const boxes = (st.getBoxes ? st.getBoxes() : st._boxes || []).filter(
+        function (box) {
+          return (
+            box &&
+            box.elements &&
+            box.elements.$box &&
+            box.elements.$box.length &&
+            box.elements.$box[0] &&
+            box.elements.$box[0].isConnected
+          );
+        },
+      );
+
+      if (!boxes.length) {
+        if (_inertRecords.size) _restoreInertRecords();
+        _inertStateSignature = null;
+        return;
+      }
 
       const activeId = st.activeBoxId;
+      const signature =
+        String(activeId) +
+        "|" +
+        boxes
+          .map(function (box) {
+            return String(box.id);
+          })
+          .sort()
+          .join(",");
+      if (signature === _inertStateSignature && _inertRecords.size) {
+        return;
+      }
+      _restoreInertRecords();
+      _inertStateSignature = signature;
       const popupNodes = new Set();
       const containers = new Set();
       const boxNodes = [];
@@ -632,7 +653,6 @@
       }
 
       win._syncDialogAria(winData, el);
-      win._syncBackgroundInert();
 
       if (xpopupApi.isDebug())
         console.debug("_buildBoxElements:" + winData.boxId + "/ " + winData.id);
@@ -2740,6 +2760,13 @@
       }
 
       win._applyBoxOptionClasses(winData, el);
+
+      if (winData.opts.type === "image") {
+        const gallery = xpopupApi.pluginGet("gallery");
+        if (gallery && typeof gallery.refreshThumbnails === "function") {
+          gallery.refreshThumbnails(winData, el);
+        }
+      }
 
       // Активируем действия в перестроенных шапке/подвале
       el.$container.find(".b-xpopup-action").xpopup();

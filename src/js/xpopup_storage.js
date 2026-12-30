@@ -142,6 +142,11 @@
       }
     }
 
+    /** Возвращает копию списка всех боксов (для внутренних сервисов). */
+    getBoxes() {
+      return (this._boxes || []).slice();
+    }
+
     getBox(boxId) {
       if (typeof boxId === "undefined") {
         boxId = this.activeBoxId;

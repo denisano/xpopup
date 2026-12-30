@@ -147,9 +147,11 @@
           if (!thumb && el && el.querySelector) {
             const preview = el.querySelector("img");
             if (preview) {
+              // Сначала берём реальный источник ленивого превью, затем src.
               thumb =
-                preview.getAttribute("src") ||
                 preview.getAttribute("data-src") ||
+                preview.getAttribute("data-lazy-src") ||
+                preview.getAttribute("src") ||
                 preview.currentSrc ||
                 "";
             }
@@ -2064,6 +2066,23 @@
       el.$box.addClass("b-xpopup_has-thumbs_true");
       state.thumbsEl = strip;
       this._syncThumbs(state);
+    }
+
+    /** Перестраивает полосу миниатюр после update() опций. */
+    refreshThumbnails(winData, el) {
+      el =
+        el ||
+        xpopupApi
+          .getStorage()
+          .getElements(winData && winData.boxId !== undefined ? winData.boxId : undefined);
+      const state = el && el._galleryScene;
+      if (!state) return;
+      if (state.thumbsEl && state.thumbsEl.parentNode) {
+        state.thumbsEl.parentNode.removeChild(state.thumbsEl);
+      }
+      state.thumbsEl = null;
+      if (el.$box) el.$box.removeClass("b-xpopup_has-thumbs_true");
+      this._buildThumbs(winData, el, state);
     }
 
     /** Обновляет активную миниатюру и подкручивает её в видимую область. */

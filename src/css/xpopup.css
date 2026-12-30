@@ -1801,3 +1801,11 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   border-bottom-left-radius: 0 !important;
   border-bottom-right-radius: 0 !important;
 }
+
+/* RTL: скины задают text-align: left, поэтому перекрываем явно. */
+.b-xpopup[dir="rtl"] .b-xpopup__content-container,
+.b-xpopup[dir="rtl"] .b-xpopup__content,
+.b-xpopup[dir="rtl"] .b-xpopup__header,
+.b-xpopup[dir="rtl"] .b-xpopup__footer {
+  text-align: right;
+}

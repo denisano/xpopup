@@ -6683,3 +6683,134 @@ test("drawer animation can be explicitly disabled via drawerAnimation: false", (
   window.XPopup.close();
   window.close();
 });
+
+test("confirm/alert escape title by default and support titleHtml", async () => {
+  const { window } = createEnv();
+  const doc = window.document;
+  const p = window.XPopup.confirm({
+    title: "<b>Delete</b>",
+    message: "Sure?",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  await wait(0);
+  const caption = doc.querySelector(".b-xpopup__header-caption");
+  assert.equal(caption.textContent, "<b>Delete</b>");
+  assert.equal(caption.querySelector("b"), null);
+  doc.querySelector(".b-xpopup-confirm__cancel").click();
+  assert.equal(await p, false);
+  await wait(0);
+
+  const p2 = window.XPopup.alert({
+    titleHtml: "<b>Notice</b>",
+    message: "Raw title allowed explicitly",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  await wait(0);
+  assert.equal(
+    doc.querySelector(".b-xpopup__header-caption b").textContent,
+    "Notice",
+  );
+  doc.querySelector(".b-xpopup-confirm__ok").click();
+  assert.equal(await p2, true);
+  window.close();
+});
+
+test("lang:auto tries all candidates before falling back to ru", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
+  window.document.documentElement.lang = "xx-YY";
+  Object.defineProperty(window.navigator, "language", {
+    value: "en-US",
+    configurable: true,
+  });
+  assert.equal(api.resolveLang("auto"), "en");
+  window.close();
+});
+
+test("background inert is applied after load and not during delayed loading", async () => {
+  const { window } = createEnv({
+    body: '<main id="page-bg">Background</main><div id="delayed-bg" style="display:none"><p>Delayed</p></div>',
+  });
+  const doc = window.document;
+  const page = doc.getElementById("page-bg");
+  window.XPopup.open({
+    type: "inline",
+    content: "#delayed-bg",
+    minLoadingTimeout: 60,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.equal(page.hasAttribute("inert"), false);
+  await wait(90);
+  assert.equal(page.hasAttribute("inert"), true);
+  window.XPopup.close();
+  assert.equal(page.hasAttribute("inert"), false);
+  window.close();
+});
+
+test("imageThumbnails can be toggled with update() and prefers data-src preview", async () => {
+  const { window, $ } = createEnv({
+    body: `
+      <div id="gallery">
+        <a href="/full1.jpg" rel="xbox[t2]" class="b-xpopup-gallery" title="One"><img src="placeholder.gif" data-src="/lazy-thumb1.jpg"></a>
+        <a href="/full2.jpg" rel="xbox[t2]" class="b-xpopup-gallery" title="Two">2</a>
+      </div>
+    `,
+  });
+  const { winData } = openGallery($, window, { imageThumbnails: true });
+  const doc = window.document;
+  const strip = doc.querySelector(".b-xpopup-image__thumbs");
+  assert.ok(strip);
+  assert.ok(
+    strip
+      .querySelector(".b-xpopup-image__thumb img")
+      .getAttribute("src")
+      .endsWith("/lazy-thumb1.jpg"),
+  );
+
+  window.XPopup.update({ imageThumbnails: false }, winData.id);
+  assert.equal(doc.querySelector(".b-xpopup-image__thumbs"), null);
+  assert.equal(doc.querySelector(".b-xpopup_has-thumbs_true"), null);
+
+  window.XPopup.update({ imageThumbnails: true }, winData.id);
+  assert.ok(doc.querySelector(".b-xpopup-image__thumbs"));
+  window.XPopup.close();
+  window.close();
+});
+
+test("RTL CSS aligns content to the right despite skin defaults", () => {
+  const css = fs.readFileSync(path.join(ROOT, "src", "css", "xpopup.css"), "utf8");
+  assert.match(
+    css,
+    /\.b-xpopup\[dir="rtl"\] \.b-xpopup__content-container[\s\S]*text-align: right/,
+  );
+});
+
+test("position drawer works with image content too", () => {
+  const { window } = createEnv({
+    body: '<a id="drawer-image-trigger" href="/photo.jpg">Open</a>',
+  });
+  const trigger = window.document.getElementById("drawer-image-trigger");
+  window.XPopup.open(
+    {
+      type: "image",
+      content: "/photo.jpg",
+      position: "left",
+      width: 320,
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    },
+    trigger,
+  );
+  const winData = window.XPopup.getStorage().getCurrentWindow();
+  if (winData && winData.$img) finishImageLoad(window, winData);
+  const box = window.document.querySelector(".b-xpopup__box");
+  const container = box.querySelector(".b-xpopup__content-container");
+  assert.ok(box.classList.contains("b-xpopup_position_left"));
+  assert.equal(container.style.width, "320px");
+  window.XPopup.close();
+  window.close();
+});

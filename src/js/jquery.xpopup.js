@@ -307,8 +307,16 @@
      */
     resolveLang(lang, dictionary) {
       const i18n = dictionary || this.defaults.i18n || {};
-      let requested = lang;
-      if (!requested || requested === "auto") {
+      const pick = function (value) {
+        const raw = this._normalizeLang(value);
+        if (!raw) return null;
+        const base = raw.split("-")[0];
+        if (i18n[raw]) return raw;
+        if (base && i18n[base]) return base;
+        return null;
+      }.bind(this);
+
+      if (!lang || lang === "auto") {
         const candidates = [];
         if (typeof document !== "undefined" && document.documentElement) {
           candidates.push(document.documentElement.lang);
@@ -316,16 +324,15 @@
         if (typeof navigator !== "undefined") {
           candidates.push(navigator.language, navigator.userLanguage);
         }
-        requested = candidates.find(function (value) {
-          return typeof value === "string" && value.trim() !== "";
-        });
-        requested = requested || "ru";
+        candidates.push("ru");
+        for (let i = 0; i < candidates.length; i++) {
+          const resolved = pick(candidates[i]);
+          if (resolved) return resolved;
+        }
+        return Object.keys(i18n)[0] || "ru";
       }
-      const raw = this._normalizeLang(requested);
-      const base = raw.split("-")[0];
-      if (raw && i18n[raw]) return raw;
-      if (base && i18n[base]) return base;
-      return i18n.ru ? "ru" : Object.keys(i18n)[0] || "ru";
+
+      return pick(lang) || (i18n.ru ? "ru" : Object.keys(i18n)[0] || "ru");
     }
 
     /**
@@ -1583,12 +1590,14 @@
     }
 
     /**
-     * Модальный confirm на Promise<boolean>.
-     * OK -> true, отмена/Esc/клик по фону/крестик -> false.
+     * Общая реализация встроенных диалогов confirm/alert.
+     * title по умолчанию экранируется; для сырого HTML используйте titleHtml.
      */
-    confirm(options) {
+    _showDialog(kind, options) {
       options = options || {};
       const api = this;
+      const isConfirm = kind === "confirm";
+
       return new Promise(function (resolve) {
         let settled = false;
         const finish = function (value) {
@@ -1596,94 +1605,7 @@
           settled = true;
           resolve(value);
         };
-        const tOpts = {
-          lang: options.lang || api.defaults.lang || "ru",
-          i18n: options.i18n,
-        };
-        const okText =
-          options.confirmText || api.t("Label__Ok", null, { opts: tOpts });
-        const cancelText =
-          options.cancelText || api.t("Label__Cancel", null, { opts: tOpts });
-        const messageHtml =
-          options.html !== undefined
-            ? String(options.html)
-            : api.escapeHtml(
-                options.message !== undefined ? String(options.message) : "",
-              );
-        const content =
-          '<div class="b-xpopup-confirm' +
-          (options.danger ? " b-xpopup-confirm_danger" : "") +
-          '">' +
-          '<div class="b-xpopup-confirm__message">' +
-          messageHtml +
-          "</div>" +
-          '<div class="b-xpopup-confirm__actions">' +
-          '<button type="button" class="b-xpopup-confirm__btn b-xpopup-confirm__cancel">' +
-          api.escapeHtml(cancelText) +
-          "</button>" +
-          '<button type="button" class="b-xpopup-confirm__btn b-xpopup-confirm__btn_primary b-xpopup-confirm__ok">' +
-          api.escapeHtml(okText) +
-          "</button>" +
-          "</div>" +
-          "</div>";
 
-        const openOptions = {
-          ...options,
-          type: "inline",
-          html: content,
-          headerCaption: options.title || options.headerCaption || undefined,
-          width: options.width || 420,
-          initialFocus: options.initialFocus || ".b-xpopup-confirm__cancel",
-        };
-        delete openOptions.title;
-        delete openOptions.message;
-        delete openOptions.confirmText;
-        delete openOptions.cancelText;
-        delete openOptions.danger;
-        delete openOptions.content;
-
-        const handle = api.openHandle(openOptions);
-        if (!handle) {
-          finish(false);
-          return;
-        }
-        handle.ready
-          .then(function () {
-            const el = handle.elements();
-            if (!el || !el.$box) return;
-            el.$box
-              .find(".b-xpopup-confirm__ok")
-              .on("click", function () {
-                finish(true);
-                handle.close();
-              });
-            el.$box
-              .find(".b-xpopup-confirm__cancel")
-              .on("click", function () {
-                finish(false);
-                handle.close();
-              });
-          })
-          .catch(function () {});
-        handle.closed.then(function () {
-          finish(false);
-        });
-      });
-    }
-
-    /**
-     * Модальный alert на Promise<true>: ждёт OK/закрытия окна.
-     */
-    alert(options) {
-      options = options || {};
-      const api = this;
-      return new Promise(function (resolve) {
-        let settled = false;
-        const finish = function (value) {
-          if (settled) return;
-          settled = true;
-          resolve(value);
-        };
         const tOpts = {
           lang: options.lang || api.defaults.lang || "ru",
           i18n: options.i18n,
@@ -1692,12 +1614,28 @@
           options.confirmText ||
           options.okText ||
           api.t("Label__Ok", null, { opts: tOpts });
+        const cancelText =
+          options.cancelText || api.t("Label__Cancel", null, { opts: tOpts });
         const messageHtml =
           options.html !== undefined
             ? String(options.html)
             : api.escapeHtml(
                 options.message !== undefined ? String(options.message) : "",
               );
+
+        let headerCaption;
+        if (options.titleHtml !== undefined) {
+          headerCaption = String(options.titleHtml);
+        } else if (
+          options.title !== undefined &&
+          options.title !== null &&
+          options.title !== ""
+        ) {
+          headerCaption = api.escapeHtml(String(options.title));
+        } else if (options.headerCaption !== undefined) {
+          headerCaption = options.headerCaption;
+        }
+
         const content =
           '<div class="b-xpopup-confirm' +
           (options.danger ? " b-xpopup-confirm_danger" : "") +
@@ -1706,6 +1644,11 @@
           messageHtml +
           "</div>" +
           '<div class="b-xpopup-confirm__actions">' +
+          (isConfirm
+            ? '<button type="button" class="b-xpopup-confirm__btn b-xpopup-confirm__cancel">' +
+              api.escapeHtml(cancelText) +
+              "</button>"
+            : "") +
           '<button type="button" class="b-xpopup-confirm__btn b-xpopup-confirm__btn_primary b-xpopup-confirm__ok">' +
           api.escapeHtml(okText) +
           "</button>" +
@@ -1716,22 +1659,34 @@
           ...options,
           type: "inline",
           html: content,
-          headerCaption: options.title || options.headerCaption || undefined,
+          headerCaption: headerCaption || undefined,
           width: options.width || 420,
-          initialFocus: options.initialFocus || ".b-xpopup-confirm__ok",
+          initialFocus:
+            options.initialFocus ||
+            (isConfirm
+              ? ".b-xpopup-confirm__cancel"
+              : ".b-xpopup-confirm__ok"),
         };
-        delete openOptions.title;
-        delete openOptions.message;
-        delete openOptions.confirmText;
-        delete openOptions.okText;
-        delete openOptions.danger;
-        delete openOptions.content;
+        [
+          "title",
+          "titleHtml",
+          "message",
+          "confirmText",
+          "okText",
+          "cancelText",
+          "danger",
+          "content",
+        ].forEach(function (key) {
+          delete openOptions[key];
+        });
 
         const handle = api.openHandle(openOptions);
+        const closedValue = isConfirm ? false : true;
         if (!handle) {
-          finish(true);
+          finish(closedValue);
           return;
         }
+
         handle.ready
           .then(function () {
             const el = handle.elements();
@@ -1742,12 +1697,35 @@
                 finish(true);
                 handle.close();
               });
+            if (isConfirm) {
+              el.$box
+                .find(".b-xpopup-confirm__cancel")
+                .on("click", function () {
+                  finish(false);
+                  handle.close();
+                });
+            }
           })
           .catch(function () {});
         handle.closed.then(function () {
-          finish(true);
+          finish(closedValue);
         });
       });
+    }
+
+    /**
+     * Модальный confirm на Promise<boolean>.
+     * OK -> true, отмена/Esc/клик по фону/крестик -> false.
+     */
+    confirm(options) {
+      return this._showDialog("confirm", options);
+    }
+
+    /**
+     * Модальный alert на Promise<true>: ждёт OK/закрытия окна.
+     */
+    alert(options) {
+      return this._showDialog("alert", options);
     }
 
     emit(eventName, data, context) {
