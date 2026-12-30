@@ -6647,10 +6647,39 @@ test("drawer close animation slides out to the anchored edge", async () => {
   }
 });
 
-test("drawer CSS removes radius on the anchored edge", () => {
+test("drawer CSS removes radius on the anchored edge and keeps counter anchored", () => {
   const css = fs.readFileSync(path.join(ROOT, "src", "css", "xpopup.css"), "utf8");
   assert.match(css, /b-xpopup_position_left[\s\S]*border-top-left-radius: 0 !important/);
   assert.match(css, /b-xpopup_position_right[\s\S]*border-top-right-radius: 0 !important/);
   assert.match(css, /b-xpopup_position_top[\s\S]*border-top-left-radius: 0 !important/);
   assert.match(css, /b-xpopup_position_bottom[\s\S]*border-bottom-left-radius: 0 !important/);
+  assert.doesNotMatch(css, /\.b-xpopup_has-thumbs_true \.b-xpopup__gallery-counter\s*\{/);
+});
+
+test("drawer animation can be explicitly disabled via drawerAnimation: false", () => {
+  const { window } = createEnv();
+  const calls = stubAnimations(window);
+  window.XPopup.open({
+    type: "inline",
+    html: "<p>Drawer</p>",
+    position: "left",
+    width: 300,
+    drawerAnimation: false,
+    boxAnimationOpen: "fade-in",
+    boxAnimationClose: "none",
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.keyframes &&
+        c.keyframes[0] &&
+        c.keyframes[0].opacity === 0 &&
+        !c.keyframes[0].transform,
+    ),
+    "drawerAnimation:false should keep the configured fade-in",
+  );
+  window.XPopup.close();
+  window.close();
 });

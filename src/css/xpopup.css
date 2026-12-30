@@ -1724,10 +1724,6 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   outline-offset: 2px;
 }
 
-.b-xpopup_has-thumbs_true .b-xpopup__gallery-counter {
-  bottom: 86px;
-}
-
 .b-xpopup_has-thumbs_true .b-xpopup__image-title {
   padding-bottom: 88px;
 }
@@ -1737,16 +1733,12 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     gap: 5px;
     padding: 5px;
-    max-width: calc(100vw - 16px);
+    max-width: calc(100vw - 120px);
   }
 
   .b-xpopup-image__thumb {
     width: 48px;
     height: 36px;
-  }
-
-  .b-xpopup_has-thumbs_true .b-xpopup__gallery-counter {
-    bottom: 68px;
   }
 
   .b-xpopup_has-thumbs_true .b-xpopup__image-title {

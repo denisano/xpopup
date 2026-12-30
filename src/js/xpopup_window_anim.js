@@ -86,17 +86,13 @@
         winData.opts.resolvedPosition || winData.opts.position,
       );
       if (position !== "center" && winData.opts.drawerAnimation !== false) {
-        if (
-          animationType === "box-open" &&
-          (!effectName || effectName === "fade-in")
-        ) {
-          effectName = "slide-in-" + position;
-        } else if (
-          animationType === "box-close" &&
-          (!effectName || effectName === "fade-out")
-        ) {
-          effectName = "slide-out-" + position;
-        }
+        // Для drawer-позиций всегда выезжаем/уезжаем в сторону края,
+        // независимо от глобальных fade-in/fade-out и прочих настроек анимации.
+        // Кастомную анимацию можно вернуть через drawerAnimation: false.
+        effectName =
+          animationType === "box-open"
+            ? "slide-in-" + position
+            : "slide-out-" + position;
       }
 
       if (!effectName || effectName === "none") {
