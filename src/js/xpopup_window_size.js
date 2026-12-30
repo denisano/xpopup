@@ -12,6 +12,9 @@
   // Анимация изменения размеров окна (update/цепочки/смена опций)
   const RESIZE_ANIMATION_DURATION = 280;
   const RESIZE_ANIMATION_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+  // При уменьшении высоты плавный ease-in-out выглядит мягче, чем резкий
+  // ease-out: окно не «схлопывается» рывком в первые кадры анимации.
+  const RESIZE_ANIMATION_EASING_SHRINK = "cubic-bezier(0.4, 0, 0.2, 1)";
   const RESIZE_ANIMATION_MIN_DELTA = 1; // px: меньшие изменения не анимируем
 
   function _prefersReducedMotion() {
@@ -304,9 +307,12 @@
       _cancelWaapi(previous);
       _cancelWaapi(previousBtn);
 
+      const isShrink = to.height < from.height - 0.5;
       const timing = {
         duration: RESIZE_ANIMATION_DURATION,
-        easing: RESIZE_ANIMATION_EASING,
+        easing: isShrink
+          ? RESIZE_ANIMATION_EASING_SHRINK
+          : RESIZE_ANIMATION_EASING,
       };
 
       // Анимируем только высоту и вертикальную позицию: ширина меняется
@@ -786,7 +792,10 @@
           // относительно актуального padding бокса, чтобы окно не прыгало
           // в начале, если padding изменился вместе со скином/опциями.
           const offsetTop = toRect.top - toTop;
-          resizeFromTop = fromFrame.rectTop - offsetTop;
+          // Если старое высокое окно было прокручено, его верх ушёл за
+          // пределы viewport (отрицательный rect.top). Не начинаем анимацию
+          // из-за экрана: стартуем от верхней границы viewport.
+          resizeFromTop = Math.max(fromFrame.rectTop, 0) - offsetTop;
           if (
             Math.abs(toRect.height - fromFrame.height) >=
               RESIZE_ANIMATION_MIN_DELTA ||

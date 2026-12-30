@@ -6814,3 +6814,79 @@ test("position drawer works with image content too", () => {
   window.XPopup.close();
   window.close();
 });
+
+test("resizeAnimation uses softer ease-in-out when shrinking height", () => {
+  const { window, $ } = createEnv({
+    body: `<div id="pop-resize-shrink" style="display:none">Old</div>`,
+  });
+  const calls = stubAnimations(window, {
+    finish: () => new Promise(() => {}),
+  });
+  const containerCalls = () =>
+    calls.filter((c) =>
+      c.target.classList.contains("b-xpopup__content-container"),
+    );
+
+  const originalCss = $.fn.css;
+  const originalOuterHeight = $.fn.outerHeight;
+  const hasNewContent = () =>
+    !!window.document.querySelector(".b-xpopup__content .shrink-new");
+  $.fn.css = function (...args) {
+    if (
+      args.length === 1 &&
+      (args[0] === "padding-top" || args[0] === "padding-bottom") &&
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__box")
+    ) {
+      return "0px";
+    }
+    return originalCss.apply(this, args);
+  };
+  $.fn.outerHeight = function (...args) {
+    if (
+      this[0] &&
+      this[0].classList &&
+      this[0].classList.contains("b-xpopup__content-container")
+    ) {
+      return hasNewContent() ? 120 : 240;
+    }
+    return originalOuterHeight.apply(this, args);
+  };
+
+  try {
+    window.XPopup.open({
+      type: "inline",
+      content: "#pop-resize-shrink",
+      headerCaption: "Old",
+      boxAnimation: false,
+      bgAnimation: false,
+    });
+    const container = window.document.querySelector(
+      ".b-xpopup__content-container",
+    );
+    const rectFor = (isNew) => ({
+      width: 320,
+      height: isNew ? 120 : 240,
+      top: isNew ? (window.innerHeight - 120) / 2 : (window.innerHeight - 240) / 2,
+      left: 0,
+      right: 320,
+      bottom: 0,
+    });
+    container.getBoundingClientRect = () => rectFor(hasNewContent());
+    window.XPopup.update({ html: '<div class="shrink-new">New</div>' });
+
+    assert.equal(containerCalls().length, 1);
+    const animation = containerCalls()[0];
+    assert.equal(animation.timing.easing, "cubic-bezier(0.4, 0, 0.2, 1)");
+    assert.equal(animation.keyframes[0].height, "240px");
+    assert.equal(animation.keyframes[1].height, "120px");
+    window.XPopup.close();
+  } finally {
+    $.fn.css = originalCss;
+    $.fn.outerHeight = originalOuterHeight;
+    if (window.XPopup.isOpen()) {
+      window.XPopup.close();
+    }
+  }
+});
