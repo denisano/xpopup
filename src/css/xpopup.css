@@ -1662,3 +1662,109 @@ html.b-html-xpopup.b-html-xpopup_scrollable body.b-body-xpopup {
   margin-left: 0;
   margin-right: auto;
 }
+
+/* ============================================================
+   Миниатюры галереи (опция imageThumbnails)
+   ============================================================ */
+.b-xpopup-image__thumbs {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1052;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(720px, calc(100vw - 32px));
+  padding: 7px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+
+.b-xpopup-image__thumb {
+  flex: 0 0 auto;
+  width: 60px;
+  height: 44px;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 0.72;
+  cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.b-xpopup-image__thumb:hover {
+  opacity: 1;
+}
+
+.b-xpopup-image__thumb_active {
+  opacity: 1;
+  border-color: #fff;
+}
+
+.b-xpopup-image__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.b-xpopup-image__thumb:focus-visible {
+  outline: 2px solid var(--xpopup_focus_ring, #2563eb);
+  outline-offset: 2px;
+}
+
+.b-xpopup_has-thumbs_true .b-xpopup__gallery-counter {
+  bottom: 86px;
+}
+
+.b-xpopup_has-thumbs_true .b-xpopup__image-title {
+  padding-bottom: 88px;
+}
+
+@media (max-width: 575.98px) {
+  .b-xpopup-image__thumbs {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 5px;
+    padding: 5px;
+    max-width: calc(100vw - 16px);
+  }
+
+  .b-xpopup-image__thumb {
+    width: 48px;
+    height: 36px;
+  }
+
+  .b-xpopup_has-thumbs_true .b-xpopup__gallery-counter {
+    bottom: 68px;
+  }
+
+  .b-xpopup_has-thumbs_true .b-xpopup__image-title {
+    padding-bottom: 72px;
+  }
+}
+
+@media (forced-colors: active) {
+  .b-xpopup-image__thumbs {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  .b-xpopup-image__thumb {
+    border-color: ButtonText;
+  }
+
+  .b-xpopup-image__thumb_active {
+    border-color: Highlight;
+  }
+}

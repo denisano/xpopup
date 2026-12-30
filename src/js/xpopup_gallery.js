@@ -138,10 +138,28 @@
             (triggerOptions && triggerOptions.headerCaption) ||
             (el && el.getAttribute && el.getAttribute("title")) ||
             "";
+          let thumb =
+            (triggerOptions && triggerOptions.thumb) ||
+            (el && el.getAttribute &&
+              (el.getAttribute("data-xpopup-thumb") ||
+                el.getAttribute("data-thumb"))) ||
+            "";
+          if (!thumb && el && el.querySelector) {
+            const preview = el.querySelector("img");
+            if (preview) {
+              thumb =
+                preview.getAttribute("src") ||
+                preview.getAttribute("data-src") ||
+                preview.currentSrc ||
+                "";
+            }
+          }
+          if (!thumb) thumb = src;
           return {
             el: el,
             src: src,
             title: title,
+            thumb: thumb,
             triggerOptions: triggerOptions,
           };
         }.bind(this),
@@ -978,6 +996,7 @@
       if ($title && $title.length) {
         $title.text(title).css("display", title ? "block" : "none");
       }
+      this._syncThumbs(state);
       this._preloadAround(winData, winData._gallery.index);
     }
 
@@ -1155,6 +1174,29 @@
       return true;
     }
 
+    _thumbsEnabled(winData) {
+      const value = winData && winData.opts && winData.opts.imageThumbnails;
+      return value === true || value === "true" || value === 1 || value === "1";
+    }
+
+    /** Переход к конкретному кадру (клик по миниатюре). */
+    goTo(index, boxId) {
+      const st = xpopupApi.getStorage();
+      const winData = st.getCurrentWindow(boxId);
+      const el = winData
+        ? st.getElements(winData.boxId)
+        : st.getElements(boxId);
+      const state = el && el._galleryScene;
+      if (!state || state.winData !== winData) return false;
+      const meta = winData && winData._gallery;
+      if (!meta || !meta.items || !meta.items[index]) return false;
+      if (index === meta.index) return true;
+      this._clearWheelPending(state);
+      state.queue.push({ goTo: index });
+      this._processQueue(state);
+      return true;
+    }
+
     _processQueue(state) {
       if (state.processing) return;
       state.processing = true;
@@ -1202,8 +1244,11 @@
           }
           return;
         }
-        const direction = state.queue.shift();
-        const result = this._navigate(state, direction);
+        const task = state.queue.shift();
+        const result =
+          task && typeof task === "object" && task.goTo !== undefined
+            ? this._navigateTo(state, task.goTo)
+            : this._navigate(state, task);
         if (result && typeof result.then === "function") {
           result.then(step, step);
         } else {
@@ -1241,6 +1286,42 @@
       // Кадр ещё не загружен: остаёмся на текущем и переходим после загрузки.
       // Битый кадр тоже показываем (карточкой ошибки), чтобы его можно было
       // пролистнуть дальше.
+      const entry = this._requestItem(winData, targetIndex);
+      if (!entry) return false;
+      return new Promise(function (resolve) {
+        const onReady = function (ready) {
+          resolve(ready ? startTransition() : false);
+        };
+        if (entry.waiters) {
+          entry.waiters.push(onReady);
+        } else {
+          onReady(entry.status === "loaded" || entry.status === "error");
+        }
+      });
+    }
+
+    /** Прямой переход к кадру по индексу (для миниатюр). */
+    _navigateTo(state, targetIndex) {
+      const winData = state.winData;
+      const meta = winData && winData._gallery;
+      if (!meta || !meta.items || !meta.items[targetIndex]) return false;
+      if (targetIndex === meta.index) return false;
+      this._clearWheelPending(state);
+      const direction = targetIndex > meta.index ? "right" : "left";
+      const startIndex = meta.index;
+
+      const startTransition = function () {
+        if (!state.el || state.el._galleryScene !== state) return false;
+        if (state.winData._gallery !== meta || meta.index !== startIndex) {
+          return false;
+        }
+        this._resetZoomForNavigation(state);
+        return this._runTransition(state, targetIndex, direction, 0, false);
+      }.bind(this);
+
+      if (this.isReady(winData, targetIndex)) {
+        return startTransition();
+      }
       const entry = this._requestItem(winData, targetIndex);
       if (!entry) return false;
       return new Promise(function (resolve) {
@@ -1471,6 +1552,13 @@
       )
         return;
       if (!_isOnlyImageSource(winData)) return;
+      if (
+        e.target &&
+        e.target.closest &&
+        e.target.closest(".b-xpopup-image__thumbs")
+      ) {
+        return;
+      }
       const meta = winData._gallery;
       if (!meta || !meta.active) return;
 
@@ -1649,7 +1737,7 @@
         target &&
         target.closest &&
         target.closest(
-          ".b-xpopup__arrow, .b-xpopup__close, .b-x-popup__image-actions, .b-xpopup__image-actions, .b-x-popup__header, .b-xpopup__header, .b-x-popup__footer, .b-xpopup__footer, .b-xpopup__back, .b-xpopup-action, button, a, input, textarea, select",
+          ".b-xpopup__arrow, .b-xpopup__close, .b-x-popup__image-actions, .b-xpopup__image-actions, .b-xpopup-image__thumbs, .b-x-popup__header, .b-xpopup__header, .b-x-popup__footer, .b-xpopup__footer, .b-xpopup__back, .b-xpopup-action, button, a, input, textarea, select",
         )
       ) {
         return;
@@ -1919,6 +2007,91 @@
     // ПОДКЛЮЧЕНИЕ / ОЧИСТКА
     // -----------------------------------------------------------------
 
+    /** Создаёт полосу миниатюр для галереи (если включена опция). */
+    _buildThumbs(winData, el, state) {
+      if (!this._thumbsEnabled(winData)) return;
+      const meta = winData && winData._gallery;
+      if (!meta || !meta.items || meta.items.length <= 1) return;
+      if (!el || !el.$box || !el.$box.length) return;
+
+      const strip = document.createElement("div");
+      strip.className = "b-xpopup-image__thumbs";
+      strip.setAttribute("role", "group");
+      strip.setAttribute(
+        "aria-label",
+        xpopupApi.t("Label__Thumbnails", null, winData),
+      );
+
+      meta.items.forEach(function (item, index) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "b-xpopup-image__thumb";
+        btn.setAttribute("data-index", String(index));
+        const title = (item && item.title) || "";
+        const label = xpopupApi.t(
+          "Label__Slide",
+          { "@number": index + 1 },
+          winData,
+        );
+        btn.setAttribute("aria-label", title ? label + ": " + title : label);
+        if (title) btn.setAttribute("title", title);
+
+        const img = document.createElement("img");
+        img.src = (item && (item.thumb || item.src)) || "";
+        img.alt = "";
+        img.setAttribute("loading", "lazy");
+        img.setAttribute("decoding", "async");
+        img.setAttribute("draggable", "false");
+        btn.appendChild(img);
+        strip.appendChild(btn);
+      });
+
+      const self = this;
+      const boxId = winData.boxId;
+      strip.addEventListener("click", function (e) {
+        const btn =
+          e.target && e.target.closest
+            ? e.target.closest(".b-xpopup-image__thumb")
+            : null;
+        if (!btn || !strip.contains(btn)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const index = parseInt(btn.getAttribute("data-index"), 10);
+        if (!isNaN(index)) self.goTo(index, boxId);
+      });
+
+      el.$box.append(strip);
+      el.$box.addClass("b-xpopup_has-thumbs_true");
+      state.thumbsEl = strip;
+      this._syncThumbs(state);
+    }
+
+    /** Обновляет активную миниатюру и подкручивает её в видимую область. */
+    _syncThumbs(state) {
+      const strip = state && state.thumbsEl;
+      if (!strip) return;
+      const meta = state.winData && state.winData._gallery;
+      const active = meta ? meta.index : -1;
+      const buttons = strip.querySelectorAll(".b-xpopup-image__thumb");
+      for (let i = 0; i < buttons.length; i++) {
+        const isActive = i === active;
+        buttons[i].classList.toggle("b-xpopup-image__thumb_active", isActive);
+        if (isActive) buttons[i].setAttribute("aria-current", "true");
+        else buttons[i].removeAttribute("aria-current");
+      }
+      const activeBtn = buttons[active];
+      if (
+        activeBtn &&
+        strip.clientWidth > 0 &&
+        typeof activeBtn.offsetLeft === "number"
+      ) {
+        const target =
+          activeBtn.offsetLeft -
+          (strip.clientWidth - activeBtn.offsetWidth) / 2;
+        strip.scrollLeft = Math.max(0, target);
+      }
+    }
+
     _onClickCapture(state, e) {
       if (state.suppressClickUntil && Date.now() < state.suppressClickUntil) {
         state.suppressClickUntil = 0;
@@ -1986,6 +2159,13 @@
         e.preventDefault();
       };
       state._blockTouchMove = function (e) {
+        if (
+          e.target &&
+          e.target.closest &&
+          e.target.closest(".b-xpopup-image__thumbs")
+        ) {
+          return;
+        }
         if (e.cancelable) e.preventDefault();
       };
 
@@ -2018,6 +2198,9 @@
           passive: false,
         });
       }
+
+      // Полоса миниатюр (опция imageThumbnails).
+      this._buildThumbs(winData, el, state);
 
       // Если кадр уже загружен — запомним его в кэше.
       const meta = winData && winData._gallery;
@@ -2078,6 +2261,14 @@
       state.wheelSawMomentum = false;
       state.wheelLastTime = 0;
       state.suppressClickUntil = 0;
+
+      if (state.thumbsEl && state.thumbsEl.parentNode) {
+        state.thumbsEl.parentNode.removeChild(state.thumbsEl);
+      }
+      state.thumbsEl = null;
+      if (state.el && state.el.$box) {
+        state.el.$box.removeClass("b-xpopup_has-thumbs_true");
+      }
 
       if (state.boxEl) {
         state.boxEl.removeEventListener(

@@ -132,6 +132,10 @@
         // Кнопка-лупа в панели действий изображения: 'auto' - показывать, 'none' - скрыть
         imageZoomAction: "auto",
 
+        // Полоса миниатюр в галерее изображений (опционально, по умолчанию выключена).
+        // Источник превью: data-xpopup-thumb -> <img> внутри триггера -> полный src.
+        imageThumbnails: false,
+
         // Анимация бокса (контент + обёртка)
         boxAnimation: true,
         boxAnimationOpen: "fade-in",
@@ -216,6 +220,8 @@
             Label__Window: "Окно",
             Label__Ok: "ОК",
             Label__Cancel: "Отмена",
+            Label__Thumbnails: "Миниатюры галереи",
+            Label__Slide: "Кадр @number",
             Msg__Failed_to_load_Xurl: "Не удалось загрузить: %url",
             Msg__Content_not_found: "Контент не найден",
             Msg__The_image_Xurl_is_not_available:
@@ -239,6 +245,8 @@
             Label__Window: "Window",
             Label__Ok: "OK",
             Label__Cancel: "Cancel",
+            Label__Thumbnails: "Gallery thumbnails",
+            Label__Slide: "Slide @number",
             Msg__Failed_to_load_Xurl: "Failed to load: %url",
             Msg__Content_not_found: "Content not found",
             Msg__The_image_Xurl_is_not_available:

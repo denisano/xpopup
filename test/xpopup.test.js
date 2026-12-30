@@ -6543,3 +6543,70 @@ test("constructor CSS defines contrast, forced-colors, drawer and RTL rules", ()
   assert.match(css, /\[dir="rtl"\]/);
   assert.match(css, /overscroll-behavior: contain/);
 });
+
+test("imageThumbnails renders preview strip, resolves sources and navigates by click", async () => {
+  const { window, $ } = createEnv({
+    body: `
+      <div id="gallery">
+        <a href="/full1.jpg" rel="xbox[t]" class="b-xpopup-gallery" title="Image 1"><img src="/thumb1.jpg"></a>
+        <a href="/full2.jpg" rel="xbox[t]" class="b-xpopup-gallery" title="Image 2" data-xpopup-thumb="/thumb2-custom.jpg">2</a>
+        <a href="/full3.jpg" rel="xbox[t]" class="b-xpopup-gallery" title="Image 3">3</a>
+      </div>
+    `,
+  });
+  stubAnimations(window);
+  const { winData } = openGallery($, window, { imageThumbnails: true });
+  const doc = window.document;
+  const strip = doc.querySelector(".b-xpopup-image__thumbs");
+  assert.ok(strip, "thumbnails strip should be rendered");
+  const buttons = strip.querySelectorAll(".b-xpopup-image__thumb");
+  assert.equal(buttons.length, 3);
+  const imgs = strip.querySelectorAll(".b-xpopup-image__thumb img");
+  assert.ok(imgs[0].getAttribute("src").endsWith("/thumb1.jpg"));
+  assert.ok(imgs[1].getAttribute("src").endsWith("/thumb2-custom.jpg"));
+  assert.ok(imgs[2].getAttribute("src").endsWith("/full3.jpg"));
+  assert.equal(imgs[0].getAttribute("loading"), "lazy");
+  assert.equal(buttons[0].getAttribute("aria-current"), "true");
+  assert.equal(buttons[0].getAttribute("aria-label"), "Кадр 1: Image 1");
+  assert.ok(doc.querySelector(".b-xpopup__box").classList.contains("b-xpopup_has-thumbs_true"));
+
+  loadPreloaded(winData);
+  $(buttons[2]).trigger("click");
+  await wait(20);
+  assert.equal(winData._gallery.index, 2);
+  assert.equal(doc.querySelector(".b-xpopup__image-title").textContent, "Image 3");
+  assert.equal(doc.querySelector(".b-xpopup__gallery-counter").textContent, "3 / 3");
+  assert.equal(buttons[0].hasAttribute("aria-current"), false);
+  assert.equal(buttons[2].getAttribute("aria-current"), "true");
+  assert.ok(buttons[2].classList.contains("b-xpopup-image__thumb_active"));
+
+  const wheel = wheelEvent(window, 120, 0);
+  buttons[2].dispatchEvent(wheel);
+  await wait(10);
+  assert.equal(winData._gallery.index, 2, "wheel over thumbs must not navigate");
+
+  window.XPopup.close();
+  assert.equal(doc.querySelector(".b-xpopup-image__thumbs"), null);
+  assert.equal(doc.querySelector(".b-xpopup_has-thumbs_true"), null);
+});
+
+test("imageThumbnails is disabled by default and hidden for a single image", () => {
+  const first = createEnv({ body: galleryMarkup(3) });
+  openGallery(first.$, first.window);
+  assert.equal(
+    first.window.document.querySelector(".b-xpopup-image__thumbs"),
+    null,
+  );
+  first.window.XPopup.close();
+
+  const second = createEnv({ body: galleryMarkup(1) });
+  openGallery(second.$, second.window, { imageThumbnails: true });
+  assert.equal(
+    second.window.document.querySelector(".b-xpopup-image__thumbs"),
+    null,
+  );
+  assert.equal(
+    second.window.document.querySelector(".b-xpopup_has-thumbs_true"),
+    null,
+  );
+});

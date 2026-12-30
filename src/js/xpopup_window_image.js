@@ -594,7 +594,7 @@
           e.target &&
           e.target.closest &&
           e.target.closest(
-            ".b-xpopup__arrow, .b-xpopup__close, .b-xpopup__image-actions",
+            ".b-xpopup__arrow, .b-xpopup__close, .b-xpopup__image-actions, .b-xpopup-image__thumbs",
           )
         ) {
           return;
