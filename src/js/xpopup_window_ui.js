@@ -506,7 +506,10 @@
       menuEl.style.top = Math.round((topViewport - containerTop) * 100) / 100 + "px";
       menuEl.style.bottom = "auto";
 
-      const preferredLeft = togRect.right - menuRect.width - 2;
+      const isRtl = el.$box && el.$box.attr("dir") === "rtl";
+      const preferredLeft = isRtl
+        ? togRect.left + 2
+        : togRect.right - menuRect.width - 2;
       const maxLeft = Math.max(MARGIN, vw - MARGIN - menuRect.width);
       const leftViewport = Math.min(Math.max(preferredLeft, MARGIN), maxLeft);
       menuEl.style.left =

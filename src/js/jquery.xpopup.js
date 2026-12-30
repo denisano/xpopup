@@ -1,7 +1,18 @@
 (function ($) {
+  let _handleSeq = 0;
+
   /** Возвращает true, если значение id/boxId задано (включая 0). */
   function _hasValue(value) {
     return value !== undefined && value !== null && value !== "";
+  }
+
+  /** Сравнивает id, допуская числовое и строковое представление одного значения. */
+  function _isSameId(a, b) {
+    if (a === b) return true;
+    if (a === null || a === undefined || b === null || b === undefined) {
+      return false;
+    }
+    return String(a) === String(b);
   }
 
   /**
@@ -45,7 +56,15 @@
 
       this.defaults = {
         debug: false, // установить true для отладки
-        lang: "ru", // Язык интерфейса: 'ru', 'en'
+        lang: "ru", // Язык интерфейса: 'ru', 'en', или 'auto' (по <html lang>/navigator.language)
+        // Направление интерфейса: 'auto' (по document.dir), 'ltr' или 'rtl'
+        dir: "auto",
+        // Позиция окна: 'center' (по умолчанию) или drawer-панель у края:
+        // 'left' | 'right' | 'top' | 'bottom'
+        position: "center",
+        // Для drawer-позиций автоматически выбирать выезд с края;
+        // false — использовать boxAnimationOpen/boxAnimationClose как есть
+        drawerAnimation: true,
         // Имя скина, несколько скинов через точку/массив или 'auto' —
         // автоматический выбор скина под платформу (ios, android -> material3,
         // windows, linux -> linux-gnome, macos, иначе default)
@@ -133,6 +152,14 @@
         closeOnEsc: true,
         modal: false,
 
+        // Доступность: удерживать фокус внутри активного диалога (Tab/Shift+Tab),
+        // изолировать фон через inert и возвращать фокус на триггер при закрытии.
+        focusTrap: true,
+        // Куда поставить фокус после открытия: null — на окно (как раньше),
+        // CSS-селектор внутри окна, DOM-элемент или false — не перехватывать.
+        initialFocus: null,
+        restoreFocus: true,
+
         headerCaption: null,
         headerCaptionIsSelector: false, //Если true, то headerCaption сначала будет рассматриваться как css-селектор элемента, из которого будет взято содержимое для заголовка окна
         headerSubcaption: null,
@@ -187,6 +214,8 @@
             Label__Previous: "Предыдущий",
             Label__Next: "Следующий",
             Label__Window: "Окно",
+            Label__Ok: "ОК",
+            Label__Cancel: "Отмена",
             Msg__Failed_to_load_Xurl: "Не удалось загрузить: %url",
             Msg__Content_not_found: "Контент не найден",
             Msg__The_image_Xurl_is_not_available:
@@ -208,6 +237,8 @@
             Label__Previous: "Prev",
             Label__Next: "Next",
             Label__Window: "Window",
+            Label__Ok: "OK",
+            Label__Cancel: "Cancel",
             Msg__Failed_to_load_Xurl: "Failed to load: %url",
             Msg__Content_not_found: "Content not found",
             Msg__The_image_Xurl_is_not_available:
@@ -257,16 +288,91 @@
      * @returns {string}
      *   The translated string.
      */
+    _normalizeLang(lang) {
+      if (!lang || typeof lang !== "string") return "";
+      return lang.trim().toLowerCase().replace(/_/g, "-");
+    }
+
+    /**
+     * Определяет язык интерфейса с учётом 'auto' (<html lang>, navigator.language)
+     * и наличия словаря. Возвращает ключ словаря (ru/en/...).
+     */
+    resolveLang(lang, dictionary) {
+      const i18n = dictionary || this.defaults.i18n || {};
+      let requested = lang;
+      if (!requested || requested === "auto") {
+        const candidates = [];
+        if (typeof document !== "undefined" && document.documentElement) {
+          candidates.push(document.documentElement.lang);
+        }
+        if (typeof navigator !== "undefined") {
+          candidates.push(navigator.language, navigator.userLanguage);
+        }
+        requested = candidates.find(function (value) {
+          return typeof value === "string" && value.trim() !== "";
+        });
+        requested = requested || "ru";
+      }
+      const raw = this._normalizeLang(requested);
+      const base = raw.split("-")[0];
+      if (raw && i18n[raw]) return raw;
+      if (base && i18n[base]) return base;
+      return i18n.ru ? "ru" : Object.keys(i18n)[0] || "ru";
+    }
+
+    /**
+     * Добавляет или дополняет словарь локали. Для региональных кодов
+     * (например, 'en-US') недостающие ключи наследуются от базового языка.
+     */
+    addLocale(lang, dict) {
+      if (!lang || typeof lang !== "string" || !dict || typeof dict !== "object") {
+        return this;
+      }
+      if (!this.defaults.i18n) this.defaults.i18n = {};
+      const code = this._normalizeLang(lang);
+      if (!code) return this;
+      const base = code.split("-")[0];
+      const inherited =
+        code !== base && this.defaults.i18n[base]
+          ? this.defaults.i18n[base]
+          : {};
+      this.defaults.i18n[code] = {
+        ...inherited,
+        ...(this.defaults.i18n[code] || {}),
+        ...dict,
+      };
+      return this;
+    }
+
+    getLocales() {
+      return Object.keys(this.defaults.i18n || {});
+    }
+
     t(key, args = null, winData = null) {
       const winDataOpts = (winData && winData.opts) || this.defaults;
-      const langcode = winDataOpts.lang || "ru";
-
-      // Get the dictionary for the language, fallback to Russian
       const i18n = winDataOpts.i18n || this.defaults.i18n || {};
-      const dict = i18n[langcode] || i18n["ru"] || {};
+      const requestedLang = winDataOpts.lang || this.defaults.lang || "ru";
+      const langcode = this.resolveLang(requestedLang, i18n);
+      const baseCode = langcode.split("-")[0];
+      const dictionaries = [
+        i18n[langcode],
+        baseCode !== langcode ? i18n[baseCode] : null,
+        i18n["ru"],
+      ].filter(function (dict) {
+        return dict && typeof dict === "object";
+      });
 
       // Translate the key of string if a translation exists
-      let translated = dict[key] !== undefined ? dict[key] : key;
+      let translated = key;
+      for (let i = 0; i < dictionaries.length; i++) {
+        if (
+          Object.prototype.hasOwnProperty.call(dictionaries[i], key) &&
+          dictionaries[i][key] !== undefined
+        ) {
+          translated = dictionaries[i][key];
+          break;
+        }
+      }
 
       // If no args, return as-is
       if (!args || Object.keys(args).length === 0) {
@@ -1271,6 +1377,369 @@
       clearTimeout(xpopupApi._timers[actionName]);
       delete xpopupApi._timers[actionName];
       return true;
+    }
+
+    /**
+     * Создаёт handle для окна: id/boxId, ready/closed Promise, методы
+     * update/close/back/on и доступ к DOM-элементам бокса.
+     */
+    _createWindowHandle(id, boxId) {
+      const api = this;
+      const st = this.getStorage();
+      const initialBoxId = boxId;
+      const ns = ".xpopupHandle" + ++_handleSeq;
+      let readySettled = false;
+      let closedSettled = false;
+      let readyResolve;
+      let readyReject;
+      let closedResolve;
+      let handle = null;
+
+      const ready = new Promise(function (resolve, reject) {
+        readyResolve = resolve;
+        readyReject = reject;
+      });
+      // Не даём закрытию до готовности порождать unhandledrejection,
+      // если пользователь ждёт только closed.
+      ready.catch(function () {});
+
+      const closed = new Promise(function (resolve) {
+        closedResolve = resolve;
+      });
+
+      const findCurrent = function () {
+        return st.findWindow(id, initialBoxId);
+      };
+
+      const currentBoxId = function () {
+        const found = findCurrent();
+        return found ? found.winData.boxId : initialBoxId;
+      };
+
+      const matchesContext = function (ctx) {
+        if (!ctx || !ctx.winData) return false;
+        if (!_isSameId(ctx.winData.id, id)) return false;
+        if (
+          _hasValue(initialBoxId) &&
+          _hasValue(ctx.winData.boxId) &&
+          !_isSameId(ctx.winData.boxId, initialBoxId)
+        ) {
+          return false;
+        }
+        return true;
+      };
+
+      const cleanup = function () {
+        $(document).off(ns);
+      };
+
+      const markReady = function () {
+        if (closedSettled || readySettled) return;
+        readySettled = true;
+        readyResolve(handle);
+      };
+
+      const markClosed = function (reason) {
+        if (closedSettled) return;
+        closedSettled = true;
+        if (!readySettled) {
+          readySettled = true;
+          readyReject(new Error("XPopup window closed before ready"));
+        }
+        closedResolve({
+          id: id,
+          boxId: currentBoxId(),
+          reason: reason || "closed",
+        });
+        cleanup();
+      };
+
+      handle = {
+        id: id,
+        get boxId() {
+          return currentBoxId();
+        },
+        ready: ready,
+        closed: closed,
+        isOpen: function () {
+          return !!findCurrent();
+        },
+        elements: function () {
+          const found = findCurrent();
+          return found ? st.getElements(found.winData.boxId) : null;
+        },
+        update: function (options) {
+          if (!findCurrent()) return null;
+          return api.update(options, id, currentBoxId());
+        },
+        close: function () {
+          const found = findCurrent();
+          if (!found) return false;
+          const targetBoxId = found.winData.boxId;
+          if (!_isSameId(st.activeBoxId, targetBoxId)) {
+            st.activateBox(targetBoxId);
+          }
+          const current = st.getCurrentWindow(targetBoxId);
+          if (current && _isSameId(current.id, id)) {
+            api.closeWindow();
+            return true;
+          }
+          return false;
+        },
+        back: function () {
+          const found = findCurrent();
+          if (!found) return false;
+          const targetBoxId = found.winData.boxId;
+          if (!_isSameId(st.activeBoxId, targetBoxId)) {
+            st.activateBox(targetBoxId);
+          }
+          const current = st.getCurrentWindow(targetBoxId);
+          if (current && _isSameId(current.id, id)) {
+            return api.back({ boxId: targetBoxId });
+          }
+          return false;
+        },
+        on: function (eventName, handler) {
+          if (typeof handler !== "function" || !eventName) {
+            return function () {};
+          }
+          const map = {
+            ready: api.EVENT_WINDOW_READY,
+            closed: api.EVENT_WINDOW_DISPOSE_AFTER,
+          };
+          const actualName = map[eventName] || eventName;
+          const listener = function (e, apiArg, data, ctx) {
+            if (matchesContext(ctx)) {
+              handler.call(handle, data, ctx);
+            }
+          };
+          $(document).on(actualName + ns, listener);
+          return function () {
+            $(document).off(actualName + ns, listener);
+          };
+        },
+      };
+
+      $(document).on(api.EVENT_WINDOW_READY + ns, function (e, a, data, ctx) {
+        if (matchesContext(ctx)) markReady();
+      });
+      $(document).on(
+        api.EVENT_WINDOW_DISPOSE_AFTER + ns,
+        function (e, a, data, ctx) {
+          if (matchesContext(ctx)) markClosed("closed");
+        },
+      );
+      $(document).on(api.EVENT_BOX_CLOSED + ns, function (e, a, data, ctx) {
+        if (ctx && ctx.winData && _isSameId(ctx.winData.id, id)) {
+          markClosed("box_closed");
+        }
+      });
+
+      const initial = findCurrent();
+      if (!initial) {
+        markClosed("missing");
+      } else {
+        const box = st.getBox(initial.winData.boxId);
+        if (box && box.windowStatus === "ready") {
+          markReady();
+        }
+      }
+
+      return handle;
+    }
+
+    /**
+     * Открывает окно и возвращает handle с Promise ready/closed.
+     * В отличие от open() (возвращает id), удобен для цепочек await.
+     */
+    openHandle(options, triggerEl) {
+      const id = this.open(options, triggerEl);
+      if (id === null || id === undefined) return null;
+      const found = this.getStorage().findWindow(id);
+      if (!found) return null;
+      return this._createWindowHandle(id, found.winData.boxId);
+    }
+
+    openAsync(options, triggerEl) {
+      try {
+        const handle = this.openHandle(options, triggerEl);
+        if (!handle) {
+          return Promise.reject(
+            new Error("XPopup.openAsync: failed to open window"),
+          );
+        }
+        return handle.ready;
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    }
+
+    /**
+     * Модальный confirm на Promise<boolean>.
+     * OK -> true, отмена/Esc/клик по фону/крестик -> false.
+     */
+    confirm(options) {
+      options = options || {};
+      const api = this;
+      return new Promise(function (resolve) {
+        let settled = false;
+        const finish = function (value) {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        const tOpts = {
+          lang: options.lang || api.defaults.lang || "ru",
+          i18n: options.i18n,
+        };
+        const okText =
+          options.confirmText || api.t("Label__Ok", null, { opts: tOpts });
+        const cancelText =
+          options.cancelText || api.t("Label__Cancel", null, { opts: tOpts });
+        const messageHtml =
+          options.html !== undefined
+            ? String(options.html)
+            : api.escapeHtml(
+                options.message !== undefined ? String(options.message) : "",
+              );
+        const content =
+          '<div class="b-xpopup-confirm' +
+          (options.danger ? " b-xpopup-confirm_danger" : "") +
+          '">' +
+          '<div class="b-xpopup-confirm__message">' +
+          messageHtml +
+          "</div>" +
+          '<div class="b-xpopup-confirm__actions">' +
+          '<button type="button" class="b-xpopup-confirm__btn b-xpopup-confirm__cancel">' +
+          api.escapeHtml(cancelText) +
+          "</button>" +
+          '<button type="button" class="b-xpopup-confirm__btn b-xpopup-confirm__btn_primary b-xpopup-confirm__ok">' +
+          api.escapeHtml(okText) +
+          "</button>" +
+          "</div>" +
+          "</div>";
+
+        const openOptions = {
+          ...options,
+          type: "inline",
+          html: content,
+          headerCaption: options.title || options.headerCaption || undefined,
+          width: options.width || 420,
+          initialFocus: options.initialFocus || ".b-xpopup-confirm__cancel",
+        };
+        delete openOptions.title;
+        delete openOptions.message;
+        delete openOptions.confirmText;
+        delete openOptions.cancelText;
+        delete openOptions.danger;
+        delete openOptions.content;
+
+        const handle = api.openHandle(openOptions);
+        if (!handle) {
+          finish(false);
+          return;
+        }
+        handle.ready
+          .then(function () {
+            const el = handle.elements();
+            if (!el || !el.$box) return;
+            el.$box
+              .find(".b-xpopup-confirm__ok")
+              .on("click", function () {
+                finish(true);
+                handle.close();
+              });
+            el.$box
+              .find(".b-xpopup-confirm__cancel")
+              .on("click", function () {
+                finish(false);
+                handle.close();
+              });
+          })
+          .catch(function () {});
+        handle.closed.then(function () {
+          finish(false);
+        });
+      });
+    }
+
+    /**
+     * Модальный alert на Promise<true>: ждёт OK/закрытия окна.
+     */
+    alert(options) {
+      options = options || {};
+      const api = this;
+      return new Promise(function (resolve) {
+        let settled = false;
+        const finish = function (value) {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        const tOpts = {
+          lang: options.lang || api.defaults.lang || "ru",
+          i18n: options.i18n,
+        };
+        const okText =
+          options.confirmText ||
+          options.okText ||
+          api.t("Label__Ok", null, { opts: tOpts });
+        const messageHtml =
+          options.html !== undefined
+            ? String(options.html)
+            : api.escapeHtml(
+                options.message !== undefined ? String(options.message) : "",
+              );
+        const content =
+          '<div class="b-xpopup-confirm' +
+          (options.danger ? " b-xpopup-confirm_danger" : "") +
+          '">' +
+          '<div class="b-xpopup-confirm__message">' +
+          messageHtml +
+          "</div>" +
+          '<div class="b-xpopup-confirm__actions">' +
+          '<button type="button" class="b-xpopup-confirm__btn b-xpopup-confirm__btn_primary b-xpopup-confirm__ok">' +
+          api.escapeHtml(okText) +
+          "</button>" +
+          "</div>" +
+          "</div>";
+
+        const openOptions = {
+          ...options,
+          type: "inline",
+          html: content,
+          headerCaption: options.title || options.headerCaption || undefined,
+          width: options.width || 420,
+          initialFocus: options.initialFocus || ".b-xpopup-confirm__ok",
+        };
+        delete openOptions.title;
+        delete openOptions.message;
+        delete openOptions.confirmText;
+        delete openOptions.okText;
+        delete openOptions.danger;
+        delete openOptions.content;
+
+        const handle = api.openHandle(openOptions);
+        if (!handle) {
+          finish(true);
+          return;
+        }
+        handle.ready
+          .then(function () {
+            const el = handle.elements();
+            if (!el || !el.$box) return;
+            el.$box
+              .find(".b-xpopup-confirm__ok")
+              .on("click", function () {
+                finish(true);
+                handle.close();
+              });
+          })
+          .catch(function () {});
+        handle.closed.then(function () {
+          finish(true);
+        });
+      });
     }
 
     emit(eventName, data, context) {

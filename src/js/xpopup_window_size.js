@@ -440,12 +440,20 @@
       // сбрасываем, иначе он растянет окно на десктопе или при смене окна.
       // ===================================================================
       const isPhone = xpopupUtils.isPhone();
+      const resolvedPosition = xpopupUtils.resolvePosition
+        ? xpopupUtils.resolvePosition(
+            winData.opts.resolvedPosition || winData.opts.position,
+          )
+        : "center";
+      const isDrawer = resolvedPosition !== "center";
       const isResponsive = !!(
+        !isDrawer &&
         winData.opts.responsive &&
         winData.opts.sizeMode !== "strict" &&
         isPhone
       );
       const canUseSideInset = !!(
+        !isDrawer &&
         !isResponsive &&
         winData.opts.sizeMode !== "screen"
       );
@@ -460,8 +468,8 @@
 
       // Учтём отступы xpopup-окна, если они были заданы в стилях xpopup
       const vertMargins =
-        parseInt(el.$box.css("padding-top")) +
-        parseInt(el.$box.css("padding-bottom"));
+        (parseInt(el.$box.css("padding-top"), 10) || 0) +
+        (parseInt(el.$box.css("padding-bottom"), 10) || 0);
       const horizMargins =
         (parseInt(el.$box.css("padding-left"), 10) || 0) +
         (parseInt(el.$box.css("padding-right"), 10) || 0);
@@ -511,7 +519,65 @@
       // ===================================================================
       let shouldCenter = false;
 
-      if (winData.opts.sizeMode === "auto") {
+      if (isDrawer) {
+        // Drawer / bottom-sheet: панель прижата к выбранному краю.
+        if (resolvedPosition === "left" || resolvedPosition === "right") {
+          let drawerWidth = winData.opts.width;
+          if (!drawerWidth) {
+            let cssVar = "";
+            try {
+              if (window.getComputedStyle && el.$box && el.$box[0]) {
+                cssVar = String(
+                  window
+                    .getComputedStyle(el.$box[0])
+                    .getPropertyValue("--xpopup_drawer_width") || "",
+                ).trim();
+              }
+            } catch (e) {
+              cssVar = "";
+            }
+            drawerWidth = cssVar || 360;
+          }
+          const parsedWidth = _parseSize(drawerWidth, winWidth) || 360;
+          const finalWidth = Math.max(0, Math.min(parsedWidth, winWidth));
+          css.width = css.minWidth = css.maxWidth = finalWidth;
+          css.height = css.minHeight = css.maxHeight = winHeight;
+          css.top = 0;
+          css.overflow = "hidden";
+        } else {
+          // top / bottom: ширина 100%, высота по контенту до max-height (85vh)
+          const drawerMax = Math.round(winHeight * 0.85);
+          const maxH = Math.max(
+            0,
+            Math.min(
+              winData.opts.maxHeight
+                ? _parseSize(winData.opts.maxHeight, winHeight)
+                : drawerMax,
+              winHeight,
+            ),
+          );
+          css.width = css.minWidth = css.maxWidth = winWidth;
+          css.top = 0;
+          css.overflow = "hidden";
+          if (winData.opts.height) {
+            const h = Math.max(
+              0,
+              Math.min(_parseSize(winData.opts.height, winHeight), winHeight),
+            );
+            css.height = css.minHeight = Math.min(h, maxH || h);
+            css.maxHeight = Math.max(maxH, css.height);
+          } else {
+            css.maxHeight = maxH;
+            if (winData.opts.minHeight) {
+              css.minHeight = Math.min(
+                _parseSize(winData.opts.minHeight, winHeight),
+                maxH,
+              );
+            }
+          }
+        }
+        winData._isFixedSize = true;
+      } else if (winData.opts.sizeMode === "auto") {
         if (css.maxWidth && css.maxWidth > winWidth) {
           css.maxWidth = winWidth;
         }
@@ -671,7 +737,7 @@
       // Если высота попапа <= высоты окна — скрываем скролл
       // Если больше — показываем вертикальную полосу прокрутки
       // ===================================================================
-      if (containerHeight <= winHeight) {
+      if (isDrawer || containerHeight <= winHeight) {
         el.$box.css({
           overflowX: "hidden",
           overflowY: "hidden",
@@ -753,22 +819,31 @@
         }
         const boxRect = el.$box[0].getBoundingClientRect();
 
+        const isRtl = el.$box && el.$box.attr("dir") === "rtl";
         const spaceTop = containerRect.top;
-        const spaceRight = winWidth - containerRect.right;
+        const spaceSide = isRtl
+          ? containerRect.left
+          : winWidth - containerRect.right;
 
         const btnHalfSize = 15;
         const btnSize = 30;
 
-        const canPlaceOutsideX = spaceRight >= btnHalfSize;
+        const canPlaceOutsideX = spaceSide >= btnHalfSize;
         const canPlaceOutsideY = spaceTop >= btnHalfSize;
 
-        const containerRightRelBox = containerRect.right - boxRect.left;
+        const containerSideRelBox = isRtl
+          ? containerRect.left - boxRect.left
+          : containerRect.right - boxRect.left;
         const containerTopRelBox = containerRect.top - boxRect.top;
 
-        const outX = containerRightRelBox + MARGIN;
+        const outX = isRtl
+          ? containerSideRelBox - MARGIN
+          : containerSideRelBox + MARGIN;
         const outY = containerTopRelBox - MARGIN;
 
-        const inX = containerRightRelBox - btnSize - MARGIN;
+        const inX = isRtl
+          ? containerSideRelBox + MARGIN
+          : containerSideRelBox - btnSize - MARGIN;
         const inY = containerTopRelBox + MARGIN;
 
         let posX, posY;

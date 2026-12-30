@@ -1,5 +1,6 @@
 (function ($) {
   const xpopupApi = globalThis.XPopup;
+  const xpopupUtils = xpopupApi.getUtils();
   const mixins = (xpopupApi._windowCtrlMixins =
     xpopupApi._windowCtrlMixins || {});
 
@@ -75,10 +76,28 @@
       }
 
       // Определяем эффект
-      const effectName =
+      let effectName =
         animationType === "box-open"
           ? winData.opts.boxAnimationOpen
           : winData.opts.boxAnimationClose;
+
+      // Для drawer-позиций по умолчанию выезжаем с соответствующей стороны.
+      const position = xpopupUtils.resolvePosition(
+        winData.opts.resolvedPosition || winData.opts.position,
+      );
+      if (position !== "center" && winData.opts.drawerAnimation !== false) {
+        if (
+          animationType === "box-open" &&
+          (!effectName || effectName === "fade-in")
+        ) {
+          effectName = "slide-in-" + position;
+        } else if (
+          animationType === "box-close" &&
+          (!effectName || effectName === "fade-out")
+        ) {
+          effectName = "slide-out-" + position;
+        }
+      }
 
       if (!effectName || effectName === "none") {
         stopOnClose();
@@ -103,6 +122,22 @@
           { opacity: 0, transform: "scale(0.7)", offset: 0 },
           { opacity: 1, transform: "scale(1)", offset: 1 },
         ],
+        "slide-in-left": [
+          { opacity: 1, transform: "translateX(-100%)", offset: 0 },
+          { opacity: 1, transform: "translateX(0)", offset: 1 },
+        ],
+        "slide-in-right": [
+          { opacity: 1, transform: "translateX(100%)", offset: 0 },
+          { opacity: 1, transform: "translateX(0)", offset: 1 },
+        ],
+        "slide-in-top": [
+          { opacity: 1, transform: "translateY(-100%)", offset: 0 },
+          { opacity: 1, transform: "translateY(0)", offset: 1 },
+        ],
+        "slide-in-bottom": [
+          { opacity: 1, transform: "translateY(100%)", offset: 0 },
+          { opacity: 1, transform: "translateY(0)", offset: 1 },
+        ],
         // zoom-out при открытии — из увеличенного состояния к нормальному
         "zoom-out": [
           { opacity: 0, transform: "scale(1.3)", offset: 0 },
@@ -123,6 +158,22 @@
         "zoom-out": [
           { opacity: 1, transform: "scale(1)", offset: 0 },
           { opacity: 0, transform: "scale(0.7)", offset: 1 },
+        ],
+        "slide-out-left": [
+          { opacity: 1, transform: "translateX(0)", offset: 0 },
+          { opacity: 1, transform: "translateX(-100%)", offset: 1 },
+        ],
+        "slide-out-right": [
+          { opacity: 1, transform: "translateX(0)", offset: 0 },
+          { opacity: 1, transform: "translateX(100%)", offset: 1 },
+        ],
+        "slide-out-top": [
+          { opacity: 1, transform: "translateY(0)", offset: 0 },
+          { opacity: 1, transform: "translateY(-100%)", offset: 1 },
+        ],
+        "slide-out-bottom": [
+          { opacity: 1, transform: "translateY(0)", offset: 0 },
+          { opacity: 1, transform: "translateY(100%)", offset: 1 },
         ],
       };
 
@@ -154,6 +205,18 @@
         "zoom-out": {
           duration: 200,
           easing: "cubic-bezier(.55, .055, .675, .19)",
+          fill: "both",
+        },
+        "slide-in-left": { duration: 260, easing: "ease-out", fill: "both" },
+        "slide-in-right": { duration: 260, easing: "ease-out", fill: "both" },
+        "slide-in-top": { duration: 260, easing: "ease-out", fill: "both" },
+        "slide-in-bottom": { duration: 260, easing: "ease-out", fill: "both" },
+        "slide-out-left": { duration: 220, easing: "ease-in", fill: "both" },
+        "slide-out-right": { duration: 220, easing: "ease-in", fill: "both" },
+        "slide-out-top": { duration: 220, easing: "ease-in", fill: "both" },
+        "slide-out-bottom": {
+          duration: 220,
+          easing: "ease-in",
           fill: "both",
         },
       };

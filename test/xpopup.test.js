@@ -6132,3 +6132,414 @@ test("iframe size-holder uses content area inner size", () => {
     }
   }
 });
+
+test("focus trap keeps Tab and Shift+Tab inside the active dialog", () => {
+  const { window } = createEnv({
+    body: '<button id="outside">Outside</button>',
+  });
+  const doc = window.document;
+  window.XPopup.open({
+    type: "inline",
+    html: '<button id="first">First</button><button id="second">Second</button>',
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  const box = doc.querySelector(".b-xpopup__box");
+  assert.equal(doc.activeElement, box);
+
+  const tab = (shiftKey) => {
+    const event = new window.KeyboardEvent("keydown", {
+      key: "Tab",
+      code: "Tab",
+      shiftKey: !!shiftKey,
+      bubbles: true,
+      cancelable: true,
+    });
+    doc.dispatchEvent(event);
+    return event;
+  };
+
+  let event = tab(false);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(doc.activeElement.id, "first");
+
+  const focusables = Array.from(
+    box.querySelectorAll("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"),
+  ).filter((el) => !el.hasAttribute("inert"));
+  const lastFocusable = focusables[focusables.length - 1];
+  lastFocusable.focus();
+  event = tab(false);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(doc.activeElement.id, "first");
+
+  doc.getElementById("first").focus();
+  event = tab(true);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(doc.activeElement, lastFocusable);
+
+  window.XPopup.close();
+  window.close();
+});
+
+test("initialFocus, restoreFocus and focusTrap:false options work", () => {
+  const { window } = createEnv({
+    body: '<button id="trigger">Open</button>',
+  });
+  const doc = window.document;
+  const trigger = doc.getElementById("trigger");
+  trigger.focus();
+
+  window.XPopup.open({
+    type: "inline",
+    html: '<button id="a">A</button><button id="b">B</button>',
+    initialFocus: "#b",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.equal(doc.activeElement.id, "b");
+  window.XPopup.close();
+  assert.equal(doc.activeElement, trigger);
+
+  trigger.focus();
+  window.XPopup.open({
+    type: "inline",
+    html: '<button id="c">C</button>',
+    restoreFocus: false,
+    focusTrap: false,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  const box = doc.querySelector(".b-xpopup__box");
+  assert.equal(box.getAttribute("aria-modal"), "false");
+  window.XPopup.close();
+  assert.notEqual(doc.activeElement, trigger);
+  window.close();
+});
+
+test("background content is inert while popup is open and restored after close", () => {
+  const { window } = createEnv({
+    body: '<main id="page"><button id="page-btn">Page</button></main>',
+  });
+  const doc = window.document;
+  const page = doc.getElementById("page");
+  page.setAttribute("aria-hidden", "false");
+
+  window.XPopup.open({
+    type: "inline",
+    html: '<button id="inside">Inside</button>',
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.equal(page.hasAttribute("inert"), true);
+  assert.equal(page.getAttribute("aria-hidden"), "true");
+  const box = doc.querySelector(".b-xpopup__box");
+  assert.equal(box.hasAttribute("inert"), false);
+
+  window.XPopup.close();
+  assert.equal(page.hasAttribute("inert"), false);
+  assert.equal(page.getAttribute("aria-hidden"), "false");
+  window.close();
+});
+
+test("multiple boxes: only active box stays interactive", () => {
+  const { window } = createEnv({
+    body: '<div id="page"></div>',
+  });
+  const doc = window.document;
+  window.XPopup.open({
+    type: "inline",
+    html: "<p>Box 1</p>",
+    boxId: 1,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  window.XPopup.open({
+    type: "inline",
+    html: "<p>Box 2</p>",
+    boxId: 2,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  const box1 = doc.querySelector(".b-xpopup__box_box-id_1");
+  const box2 = doc.querySelector(".b-xpopup__box_box-id_2");
+  assert.equal(box1.hasAttribute("inert"), true);
+  assert.equal(box2.hasAttribute("inert"), false);
+
+  window.XPopup.close({ objType: "box" });
+  assert.equal(box1.hasAttribute("inert"), false);
+  window.XPopup.close();
+  window.close();
+});
+
+test("mobile body scroll lock uses fixed positioning and restores on close", () => {
+  const { window } = createEnv();
+  Object.defineProperty(window.navigator, "userAgent", {
+    value:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+    configurable: true,
+  });
+  Object.defineProperty(window, "innerWidth", {
+    value: 390,
+    configurable: true,
+  });
+
+  window.XPopup.open({
+    type: "inline",
+    html: "<p>Mobile</p>",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.equal(window.document.body.style.position, "fixed");
+  assert.equal(window.document.documentElement.style.overflow, "hidden");
+
+  window.XPopup.close();
+  assert.equal(window.document.body.style.position, "");
+  assert.equal(window.document.documentElement.style.overflow, "");
+  window.close();
+});
+
+test("openHandle/openAsync resolve ready, closed and support update/close", async () => {
+  const { window } = createEnv();
+  const handle = window.XPopup.openHandle({
+    type: "inline",
+    html: "<p>Handle content</p>",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.ok(handle);
+  assert.ok(handle.id);
+  const ready = await handle.ready;
+  assert.equal(ready, handle);
+  assert.equal(handle.isOpen(), true);
+
+  const closedPromise = handle.closed;
+  handle.update({ headerCaption: "Updated title" });
+  assert.equal(
+    handle.elements().$box.find(".b-xpopup__header-caption").text(),
+    "Updated title",
+  );
+  assert.equal(handle.close(), true);
+  const closed = await closedPromise;
+  assert.equal(closed.id, handle.id);
+  assert.equal(handle.isOpen(), false);
+
+  const handle2 = await window.XPopup.openAsync({
+    type: "inline",
+    html: "<p>Async</p>",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  assert.ok(handle2.id);
+  handle2.close();
+  window.close();
+});
+
+test("handle ready rejects and closed resolves if window closes before ready", async () => {
+  const { window } = createEnv({
+    body: '<div id="delayed-content" style="display:none">Delayed</div>',
+  });
+  const handle = window.XPopup.openHandle({
+    type: "inline",
+    content: "#delayed-content",
+    minLoadingTimeout: 80,
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  const readyPromise = handle.ready;
+  const closedPromise = handle.closed;
+  assert.equal(handle.close(), true);
+  await assert.rejects(readyPromise, /closed before ready/);
+  const info = await closedPromise;
+  assert.ok(info.id);
+  window.close();
+});
+
+test("XPopup.confirm resolves true/false and alert resolves true", async () => {
+  const { window } = createEnv();
+  const doc = window.document;
+
+  const confirmPromise = window.XPopup.confirm({
+    title: "Confirm",
+    message: "<b>Delete?</b>",
+    confirmText: "Yes",
+    cancelText: "No",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  await wait(0);
+  assert.equal(doc.querySelector(".b-xpopup-confirm__message").textContent, "<b>Delete?</b>");
+  assert.equal(
+    doc.activeElement.classList.contains("b-xpopup-confirm__cancel"),
+    true,
+  );
+  doc.querySelector(".b-xpopup-confirm__ok").click();
+  assert.equal(await confirmPromise, true);
+  await wait(0);
+
+  const cancelPromise = window.XPopup.confirm({
+    message: "Cancel me",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  await wait(0);
+  doc.querySelector(".b-xpopup-confirm__cancel").click();
+  assert.equal(await cancelPromise, false);
+  await wait(0);
+
+  const escPromise = window.XPopup.confirm({
+    message: "Esc me",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  await wait(0);
+  const esc = new window.KeyboardEvent("keyup", {
+    key: "Escape",
+    keyCode: 27,
+    bubbles: true,
+    cancelable: true,
+  });
+  doc.dispatchEvent(esc);
+  assert.equal(await escPromise, false);
+
+  const alertPromise = window.XPopup.alert({
+    title: "Alert",
+    message: "Notice",
+    lang: "en",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  await wait(0);
+  assert.equal(
+    doc.querySelector(".b-xpopup-confirm__ok").textContent,
+    "OK",
+  );
+  assert.equal(
+    doc.activeElement.classList.contains("b-xpopup-confirm__ok"),
+    true,
+  );
+  doc.querySelector(".b-xpopup-confirm__ok").click();
+  assert.equal(await alertPromise, true);
+  window.close();
+});
+
+test("lang:auto resolves html lang and addLocale supports fallback", () => {
+  const { window } = createEnv({ scripts: CORE_SCRIPTS });
+  const api = window.XPopup;
+  assert.equal(api.resolveLang("ru"), "ru");
+  window.document.documentElement.lang = "en-US";
+  assert.equal(api.resolveLang("auto"), "en");
+  assert.equal(
+    api.t("Label__Close", null, { opts: { lang: "auto" } }),
+    "Close",
+  );
+
+  api.addLocale("de", { Label__Close: "Schließen" });
+  api.addLocale("de-AT", { Label__Ok: "Passt" });
+  window.document.documentElement.lang = "de-AT";
+  assert.equal(api.resolveLang("auto"), "de-at");
+  assert.equal(
+    api.t("Label__Close", null, { opts: { lang: "auto" } }),
+    "Schließen",
+  );
+  assert.equal(
+    api.t("Label__Ok", null, { opts: { lang: "auto" } }),
+    "Passt",
+  );
+  assert.ok(api.getLocales().includes("de"));
+  window.close();
+});
+
+test("RTL direction adds dir attribute and class, explicit dir wins", () => {
+  const { window } = createEnv();
+  const doc = window.document;
+  doc.documentElement.setAttribute("dir", "rtl");
+  window.XPopup.open({
+    type: "inline",
+    html: "<p>RTL</p>",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  let box = doc.querySelector(".b-xpopup__box");
+  assert.equal(box.getAttribute("dir"), "rtl");
+  assert.equal(box.classList.contains("b-xpopup_dir_rtl"), true);
+  window.XPopup.close();
+
+  window.XPopup.open({
+    type: "inline",
+    html: "<p>LTR</p>",
+    dir: "ltr",
+    boxAnimation: false,
+    bgAnimation: false,
+  });
+  box = doc.querySelector(".b-xpopup__box");
+  assert.equal(box.getAttribute("dir"), "ltr");
+  assert.equal(box.classList.contains("b-xpopup_dir_ltr"), true);
+  window.XPopup.close();
+  window.close();
+});
+
+test("position drawer applies classes, sizes, close button and slide animation", async () => {
+  const { window } = createEnv();
+  const doc = window.document;
+
+  const calls = stubAnimations(window);
+  window.XPopup.open({
+    type: "inline",
+    html: "<p>Drawer</p>",
+    position: "left",
+    boxId: 1,
+    boxAnimationOpen: "fade-in",
+    bgAnimation: false,
+    resizeAnimation: false,
+  });
+  const box = doc.querySelector(".b-xpopup__box_box-id_1");
+  const container = box.querySelector(".b-xpopup__content-container");
+  assert.equal(box.classList.contains("b-xpopup_position_left"), true);
+  assert.equal(container.style.width, "360px");
+  assert.equal(container.style.height, window.innerHeight + "px");
+  const close = box.querySelector(".b-xpopup__close");
+  assert.ok(close.classList.contains("b-xpopup__close_type_inside"));
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.keyframes &&
+        c.keyframes[0] &&
+        c.keyframes[0].transform === "translateX(-100%)",
+    ),
+    "left drawer uses slide-in-left by default",
+  );
+  window.XPopup.close({ objType: "box" });
+  await wait(0);
+
+  for (const position of ["right", "top", "bottom"]) {
+    window.XPopup.open({
+      type: "inline",
+      html: "<p>" + position + "</p>",
+      position: position,
+      width: position === "bottom" ? undefined : 300,
+      height: position === "top" ? 240 : undefined,
+      boxAnimation: false,
+      bgAnimation: false,
+      resizeAnimation: false,
+    });
+    const b = doc.querySelector(".b-xpopup__box");
+    const c = b.querySelector(".b-xpopup__content-container");
+    assert.equal(b.classList.contains("b-xpopup_position_" + position), true);
+    if (position === "right") assert.equal(c.style.width, "300px");
+    if (position === "top") assert.equal(c.style.height, "240px");
+    if (position === "bottom") {
+      assert.equal(c.style.maxHeight, Math.round(window.innerHeight * 0.85) + "px");
+    }
+    window.XPopup.close();
+  }
+  window.close();
+});
+
+test("constructor CSS defines contrast, forced-colors, drawer and RTL rules", () => {
+  const css = fs.readFileSync(path.join(ROOT, "src", "css", "xpopup.css"), "utf8");
+  assert.match(css, /@media \(prefers-contrast: more\)/);
+  assert.match(css, /@media \(forced-colors: active\)/);
+  assert.match(css, /\.b-xpopup_position_left,/);
+  assert.match(css, /\[dir="rtl"\]/);
+  assert.match(css, /overscroll-behavior: contain/);
+});

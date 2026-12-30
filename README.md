@@ -14,12 +14,23 @@
 - **Inline** — скрытый HTML на странице
 - **Iframe** — внешние страницы, видео, карты
 
+### ♿ Доступность и клавиатура
+- **Focus-trap** внутри активного диалога (`Tab`/`Shift+Tab`), `initialFocus`, `restoreFocus`
+- **Изоляция фона** через `inert` + `aria-hidden` и осознанный `aria-modal`
+- **Мобильный scroll-lock** для iOS Safari и обработка `visualViewport` при открытии клавиатуры
+- Поддержка `prefers-contrast` и `forced-colors` для элементов управления
+
 ### 🧭 Цепочки окон и навигация
 - **Несколько окон в одном боксе** — последовательное открытие
 - **Кнопка «Назад»** — возврат к родительскому окну
 - **Независимые боксы** — несколько параллельных боксов с разными скинами; `boxId: 'next'` открывает новый бокс поверх всех существующих без знания его id
 - **Модальные цепочки** — нельзя закрыть кликом на фон
 - **Программное управление** — API доступен как глобальный `XPopup` (`window.XPopup`), алиас `$.xpopup` — deprecated; `open()` возвращает id окна, `update()` обновляет контент и опции текущего окна или по id, `getCurrentWindow()`/`getWindow()`/`getWindows()`, `close()`, `back()`, `isOpen()`
+
+### 🧩 Диалоги и панели
+- **`XPopup.confirm()` / `XPopup.alert()`** — встроенные диалоги на Promise
+- **Drawer / bottom-sheet** — `position: 'left' | 'right' | 'top' | 'bottom'` для любого типа контента
+- **RTL** (`dir: 'auto' | 'ltr' | 'rtl'`) и автоперевод языка интерфейса (`lang: 'auto'`, `XPopup.addLocale()`)
 
 ### 🎨 Скины и темы
 - **11 светлых скинов**: default, vk, strong, lite, ios, material3, ya, gos, windows, linux-gnome, macos
@@ -264,6 +275,50 @@ XPopup.close();
 ```
 
 Старый алиас `$.xpopup` оставлен для обратной совместимости как **deprecated**: при первом обращении он один раз выводит предупреждение в консоль и возвращает тот же объект `XPopup`. jQuery-плагин `$(el).xpopup()` и `$.fn.xbox()` остаются доступны.
+
+## 🧩 Promise API и встроенные диалоги
+
+```js
+// Handle: ready/closed Promise + методы окна
+const win = XPopup.openHandle({
+    type: "inline",
+    html: "<p>Привет</p>",
+    position: "right", // drawer: left | right | top | bottom
+    width: 360,
+});
+await win.ready;
+win.update({ headerCaption: "Обновлено" });
+win.close();
+await win.closed;
+
+// Или сразу дождаться готовности:
+const win2 = await XPopup.openAsync({ html: "<p>Async</p>" });
+
+// Confirm / alert на Promise
+if (await XPopup.confirm({ title: "Удалить?", message: "Файл будет удалён", danger: true })) {
+    await XPopup.alert({ message: "Готово" });
+}
+```
+
+## ♿ Доступность, язык и направление
+
+```js
+XPopup.open({
+    html: "<button>OK</button>",
+    focusTrap: true,          // Tab/Shift+Tab остаются внутри окна
+    initialFocus: "button",   // селектор/элемент/false
+    restoreFocus: true,       // вернуть фокус на триггер
+    lang: "auto",             // по <html lang>/navigator.language
+    dir: "auto",              // RTL по document.dir
+});
+
+XPopup.addLocale("de", { Label__Close: "Schließen", Label__Cancel: "Abbrechen" });
+```
+
+Позиции `'left' | 'right'` создают боковую панель на всю высоту (ширина из `width`
+или CSS-переменной `--xpopup_drawer_width`, по умолчанию 360px), `'top' | 'bottom'` —
+панель на всю ширину с ограничением высоты (по умолчанию 85vh или `max-height`).
+Для drawer-позиций анимация выезда с края включается автоматически (`drawerAnimation`).
 
 ## 📖 Документация
 

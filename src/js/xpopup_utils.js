@@ -212,6 +212,38 @@
     }
 
     /**
+     * Разрешает направление интерфейса: 'auto' берёт dir у <html>/<body>,
+     * иначе 'ltr'/'rtl'.
+     */
+    resolveDir(dir) {
+      if (dir === "ltr" || dir === "rtl") return dir;
+      if (typeof document !== "undefined") {
+        const html = document.documentElement;
+        const body = document.body;
+        const raw = String(
+          (html && html.getAttribute("dir")) ||
+            (body && body.getAttribute("dir")) ||
+            "",
+        )
+          .trim()
+          .toLowerCase();
+        if (raw === "rtl") return "rtl";
+      }
+      return "ltr";
+    }
+
+    /**
+     * Нормализует позицию окна: center | left | right | top | bottom.
+     */
+    resolvePosition(position) {
+      const allowed = ["center", "left", "right", "top", "bottom"];
+      const value = String(position || "")
+        .trim()
+        .toLowerCase();
+      return allowed.includes(value) ? value : "center";
+    }
+
+    /**
      * Возвращает true, если используется смартфон.
      * Использует комбинацию: User Agent, pointer, touch, ширина экрана.
      *

@@ -56,6 +56,163 @@
     return true;
   }
 
+  const FOCUSABLE_SELECTOR = [
+    "a[href]",
+    "area[href]",
+    "button:not([disabled])",
+    "input:not([disabled]):not([type='hidden'])",
+    "select:not([disabled])",
+    "textarea:not([disabled])",
+    "iframe",
+    "object",
+    "embed",
+    "summary",
+    "[tabindex]:not([tabindex='-1'])",
+    "[contenteditable='true']",
+  ].join(",");
+
+  // Запоминаем исходные inert/aria-hidden у элементов фона, чтобы точно
+  // восстановить их после закрытия последнего бокса.
+  const _inertRecords = new Map();
+
+  function _isElementHidden(el) {
+    if (!el || !el.isConnected) return true;
+    let node = el;
+    while (node && node.nodeType === 1) {
+      if (node.hidden) return true;
+      if (node.getAttribute && node.getAttribute("aria-hidden") === "true") {
+        return true;
+      }
+      if (node.hasAttribute && node.hasAttribute("inert")) return true;
+      if (typeof window !== "undefined" && window.getComputedStyle) {
+        const style = window.getComputedStyle(node);
+        if (
+          style &&
+          (style.display === "none" || style.visibility === "hidden")
+        ) {
+          return true;
+        }
+      }
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function _getFocusableElements(root) {
+    if (!root || typeof root.querySelectorAll !== "function") return [];
+    return Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+      function (el) {
+        if (!el || el.disabled) return false;
+        if (el.tabIndex < 0) return false;
+        return !_isElementHidden(el);
+      },
+    );
+  }
+
+  function _setElementInert(el, inert, ariaHidden, records) {
+    if (!el || el.nodeType !== 1) return;
+    if (!records.has(el)) {
+      records.set(el, {
+        inert: el.getAttribute("inert"),
+        ariaHidden: el.getAttribute("aria-hidden"),
+      });
+    }
+    if (inert) {
+      el.setAttribute("inert", "");
+    } else if (records.get(el).inert === null) {
+      el.removeAttribute("inert");
+    } else {
+      el.setAttribute("inert", records.get(el).inert);
+    }
+
+    if (ariaHidden) {
+      el.setAttribute("aria-hidden", "true");
+    } else {
+      const original = records.get(el).ariaHidden;
+      if (original === null) {
+        el.removeAttribute("aria-hidden");
+      } else {
+        el.setAttribute("aria-hidden", original);
+      }
+    }
+  }
+
+  function _restoreInertRecords() {
+    _inertRecords.forEach(function (original, el) {
+      if (!el) return;
+      if (original.inert === null) el.removeAttribute("inert");
+      else el.setAttribute("inert", original.inert);
+
+      if (original.ariaHidden === null) el.removeAttribute("aria-hidden");
+      else el.setAttribute("aria-hidden", original.ariaHidden);
+    });
+    _inertRecords.clear();
+  }
+
+  // Блокировка прокрутки фона на мобильных (iOS Safari не всегда держит
+  // overflow: hidden на body): фиксируем body на текущей позиции скролла.
+  let _fixedBodyLock = null;
+
+  function _isTouchBodyLockPlatform() {
+    try {
+      return xpopupUtils.isPhone() || xpopupUtils.isTablet();
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function _syncFixedBodyScrollLock() {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    const html = document.documentElement;
+    const shouldLock =
+      html.classList.contains("b-html-xpopup") &&
+      !html.classList.contains("b-html-xpopup_scrollable") &&
+      _isTouchBodyLockPlatform();
+
+    if (shouldLock && !_fixedBodyLock) {
+      const body = document.body;
+      const scrollY =
+        window.pageYOffset ||
+        (html && html.scrollTop) ||
+        (body && body.scrollTop) ||
+        0;
+      _fixedBodyLock = {
+        scrollY: scrollY,
+        bodyStyle: {
+          position: body.style.position,
+          top: body.style.top,
+          left: body.style.left,
+          right: body.style.right,
+          width: body.style.width,
+          overflow: body.style.overflow,
+        },
+        htmlOverflow: html.style.overflow,
+      };
+      body.style.position = "fixed";
+      body.style.top = -scrollY + "px";
+      body.style.left = "0";
+      body.style.right = "0";
+      body.style.width = "100%";
+      body.style.overflow = "hidden";
+      html.style.overflow = "hidden";
+    } else if (!shouldLock && _fixedBodyLock) {
+      const lock = _fixedBodyLock;
+      _fixedBodyLock = null;
+      const body = document.body;
+      Object.keys(lock.bodyStyle).forEach(function (prop) {
+        body.style[prop] = lock.bodyStyle[prop];
+      });
+      html.style.overflow = lock.htmlOverflow;
+      if (lock.scrollY > 0 && typeof window.scrollTo === "function") {
+        try {
+          window.scrollTo(0, lock.scrollY);
+        } catch (e) {
+          // ignore
+        }
+      }
+    }
+  }
+
   /**
    * Public functions
    */
@@ -68,6 +225,9 @@
     _syncDialogAria(winData, el) {
       if (!el || !el.$box || !el.$box.length) return;
       const $box = el.$box;
+      const focusTrap =
+        !winData || !winData.opts || winData.opts.focusTrap !== false;
+      $box.attr("aria-modal", focusTrap ? "true" : "false");
       const $caption = $box.find(".b-xpopup__header-caption").first();
       const captionText = $caption.length
         ? String($caption.text() || "").trim()
@@ -119,6 +279,107 @@
       } else {
         $box.removeAttr("aria-label");
       }
+    }
+
+    /**
+     * Изолирует фоновое содержимое страницы и неактивные боксы через inert,
+     * пока открыт хотя бы один попап. Активный бокс остаётся доступным.
+     */
+    _syncBackgroundInert() {
+      if (typeof document === "undefined" || !document.body) return;
+      _restoreInertRecords();
+
+      const st = this.getStorage();
+      const boxes = (st._boxes || []).filter(function (box) {
+        return (
+          box &&
+          box.elements &&
+          box.elements.$box &&
+          box.elements.$box.length &&
+          box.elements.$box[0] &&
+          box.elements.$box[0].isConnected
+        );
+      });
+      if (!boxes.length) return;
+
+      const activeId = st.activeBoxId;
+      const popupNodes = new Set();
+      const containers = new Set();
+      const boxNodes = [];
+
+      boxes.forEach(function (box) {
+        const boxEl = box.elements.$box && box.elements.$box[0];
+        const bgEl = box.elements.$bg && box.elements.$bg[0];
+        if (boxEl) {
+          boxNodes.push({ box: box, el: boxEl });
+          popupNodes.add(boxEl);
+        }
+        if (bgEl) popupNodes.add(bgEl);
+      });
+
+      // Все предки попапов (до body) — контейнеры, которые нельзя делать inert.
+      boxNodes.forEach(function (item) {
+        let node = item.el.parentNode;
+        while (
+          node &&
+          node !== document.body &&
+          node !== document.documentElement
+        ) {
+          containers.add(node);
+          node = node.parentNode;
+        }
+      });
+
+      const skipTags = new Set([
+        "SCRIPT",
+        "STYLE",
+        "LINK",
+        "TEMPLATE",
+        "NOSCRIPT",
+        "META",
+      ]);
+
+      boxNodes.forEach(function (item) {
+        let child = item.el;
+        while (child && child !== document.body && child.parentNode) {
+          const parent = child.parentNode;
+          const siblings = parent.children || [];
+          for (let i = 0; i < siblings.length; i++) {
+            const sibling = siblings[i];
+            if (
+              sibling === child ||
+              popupNodes.has(sibling) ||
+              containers.has(sibling) ||
+              skipTags.has(sibling.tagName)
+            ) {
+              continue;
+            }
+            const active = document.activeElement;
+            const containsActive = !!(
+              active &&
+              (sibling === active ||
+                (sibling.contains && sibling.contains(active)))
+            );
+            _setElementInert(
+              sibling,
+              true,
+              !containsActive,
+              _inertRecords,
+            );
+          }
+          if (parent === document.body) break;
+          child = parent;
+        }
+      });
+
+      // Неактивные независимые боксы также недоступны, пока активен другой.
+      boxNodes.forEach(function (item) {
+        if (!_isSameId(item.box.id, activeId)) {
+          _setElementInert(item.el, true, true, _inertRecords);
+        } else {
+          _setElementInert(item.el, false, false, _inertRecords);
+        }
+      });
     }
 
     _buildBoxElements(winData) {
@@ -357,7 +618,21 @@
       win._bindEventListeners(winData);
       win._bindThemeChangeListener(winData);
 
+      if (
+        typeof window !== "undefined" &&
+        window.visualViewport &&
+        typeof window.visualViewport.addEventListener === "function"
+      ) {
+        const vv = window.visualViewport;
+        const vvHandler = function () {
+          win._scheduleSizeUpdate(el, true);
+        };
+        vv.addEventListener("resize", vvHandler);
+        el._visualViewportHandler = { target: vv, handler: vvHandler };
+      }
+
       win._syncDialogAria(winData, el);
+      win._syncBackgroundInert();
 
       if (xpopupApi.isDebug())
         console.debug("_buildBoxElements:" + winData.boxId + "/ " + winData.id);
@@ -471,6 +746,15 @@
       }
       el._resizeWindowPending = false;
 
+      // Отписываемся от visualViewport (появление экранной клавиатуры на iOS)
+      if (el._visualViewportHandler) {
+        const item = el._visualViewportHandler;
+        if (item.target && item.target.removeEventListener) {
+          item.target.removeEventListener("resize", item.handler);
+        }
+        el._visualViewportHandler = null;
+      }
+
       // Очищаем нативные touchmove-обработчики (блокировка pull-to-refresh)
       if (el._touchMoveHandlers) {
         Object.keys(el._touchMoveHandlers).forEach(function (key) {
@@ -575,8 +859,48 @@
 
       // ===================================================================
       // 2. КЛАВИАТУРА (document)
-      //    Esc — закрыть, стрелки — навигация по галерее
+      //    Esc — закрыть, стрелки — навигация по галерее, Tab — focus-trap
       // ===================================================================
+      $document.on("keydown" + eventNs, function (e) {
+        const isTab = e.key === "Tab" || e.keyCode === 9;
+        if (!isTab) return;
+
+        const st = xpopupApi.getStorage();
+        const activeBoxId = st.activeBoxId;
+        if (!_isSameId(activeBoxId, boxId)) return;
+
+        const curWinData = st.getCurrentWindow(boxId);
+        if (!curWinData || curWinData.opts.focusTrap === false) return;
+        const boxEl = el.$box && el.$box[0];
+        if (!boxEl) return;
+
+        const focusable = _getFocusableElements(boxEl);
+        if (!focusable.length) {
+          e.preventDefault();
+          _focusWithoutScroll(boxEl);
+          return;
+        }
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+
+        if (!active || active === boxEl || !boxEl.contains(active)) {
+          e.preventDefault();
+          _focusWithoutScroll(e.shiftKey ? last : first);
+          return;
+        }
+        if (e.shiftKey) {
+          if (active === first) {
+            e.preventDefault();
+            _focusWithoutScroll(last);
+          }
+        } else if (active === last) {
+          e.preventDefault();
+          _focusWithoutScroll(first);
+        }
+      });
+
       $document.on("keyup" + eventNs, function (e) {
         const st = xpopupApi.getStorage();
         if (st.getElements() !== el) return;
@@ -1007,14 +1331,22 @@
     _applyResolvedSkinOptions(o) {
       const resolvedDarkMode = xpopupUtils.resolveDarkMode(o.darkMode);
       const resolvedSkins = xpopupUtils.resolveSkin(o.skin, o.darkMode);
+      const resolvedDir = xpopupUtils.resolveDir(o.dir);
+      const resolvedPosition = xpopupUtils.resolvePosition(o.position);
 
       o.resolvedDarkMode = resolvedDarkMode;
       o.resolvedSkin = resolvedSkins;
+      o.resolvedDir = resolvedDir;
+      o.resolvedPosition = resolvedPosition;
       o.mainClass =
         " b-xpopup_type_" +
         o.type +
         " b-xpopup_dark-mode_" +
-        (resolvedDarkMode ? "true" : "false");
+        (resolvedDarkMode ? "true" : "false") +
+        " b-xpopup_dir_" +
+        resolvedDir +
+        " b-xpopup_position_" +
+        resolvedPosition;
 
       o.skinClasses = "";
       resolvedSkins.forEach(function (skin) {
@@ -1149,6 +1481,16 @@
         winData: windowData,
         type: o.type,
       });
+
+      // Для drawer-позиций автоматическая кнопка закрытия всегда внутри
+      // панели, чтобы не оказаться за пределами экрана.
+      const resolvedPosition = xpopupUtils.resolvePosition(o.position);
+      if (
+        resolvedPosition !== "center" &&
+        (!o.closeBtnType || o.closeBtnType === "auto")
+      ) {
+        o.closeBtnType = "inside";
+      }
 
       // Специальный boxId: "next" разрешается один раз при открытии окна.
       // После этого winData.boxId уже хранит конкретный id, поэтому при
@@ -1384,6 +1726,7 @@
       } else {
         el.$boxHtmlContainer.removeClass("b-html-xpopup_scrollable");
       }
+      _syncFixedBodyScrollLock();
 
       win.setWindowStatus("loading", null, targetBoxId);
       xpopupApi.emit(
@@ -1589,9 +1932,26 @@
         const boxEl = el.$box[0];
         const active = document.activeElement;
         if (!active || !boxEl.contains(active)) {
-          _focusWithoutScroll(boxEl);
+          let target = boxEl;
+          const initialFocus = winData.opts.initialFocus;
+          if (initialFocus === false) {
+            target = null;
+          } else if (typeof initialFocus === "string") {
+            target =
+              (boxEl.querySelector && boxEl.querySelector(initialFocus)) ||
+              boxEl;
+          } else if (
+            initialFocus &&
+            typeof initialFocus.focus === "function" &&
+            boxEl.contains(initialFocus)
+          ) {
+            target = initialFocus;
+          }
+          if (target) _focusWithoutScroll(target);
         }
       }
+
+      win._syncBackgroundInert();
 
       // Окно полностью готово
       win.setWindowStatus("ready", null, boxId);
@@ -2046,10 +2406,29 @@
           "b-xpopup-option",
           "b-xpopup_type",
           "b-xpopup_name",
+          "b-xpopup_dir",
+          "b-xpopup_position",
         ],
         winData.opts.mainClass,
         el.$boxAndBg,
       );
+
+      // Актуальные dir/position (могли измениться через update() или плагин).
+      const resolvedDir = xpopupUtils.resolveDir(winData.opts.dir);
+      const resolvedPosition = xpopupUtils.resolvePosition(
+        winData.opts.position,
+      );
+      winData.opts.resolvedDir = resolvedDir;
+      winData.opts.resolvedPosition = resolvedPosition;
+      el.$box
+        .removeClass(
+          "b-xpopup_dir_ltr b-xpopup_dir_rtl b-xpopup_position_center " +
+            "b-xpopup_position_left b-xpopup_position_right " +
+            "b-xpopup_position_top b-xpopup_position_bottom",
+        )
+        .addClass("b-xpopup_dir_" + resolvedDir)
+        .addClass("b-xpopup_position_" + resolvedPosition)
+        .attr("dir", resolvedDir);
 
       // ===================================================================
       // extraClass: произвольные классы на корневом боксе (переопределение
@@ -2241,6 +2620,7 @@
       } else {
         el.$boxHtmlContainer.removeClass("b-html-xpopup_scrollable");
       }
+      _syncFixedBodyScrollLock();
 
       // Запоминаем состояние меню действий в шапке: если оно было открыто
       // (например, пункт обновляет себя после AJAX), после перестройки шапки
@@ -2680,6 +3060,7 @@
           $boxHtmlContainer
             .removeClass("b-html-xpopup")
             .removeClass("b-html-xpopup_scrollable");
+          _syncFixedBodyScrollLock();
           xpopupApi.emit(
             xpopupApi.EVENT_POPUP_CLOSED,
             undefined,
@@ -2692,6 +3073,7 @@
         const activeBeforeRemove = document.activeElement;
         const closingBox = el.$box && el.$box[0];
         const shouldRestoreFocus = !!(
+          winData.opts.restoreFocus !== false &&
           returnFocus &&
           returnFocus.isConnected &&
           (!activeBeforeRemove ||
@@ -2701,6 +3083,7 @@
         );
         win.setWindowStatus("closed", null, winData.boxId);
         win._removeBoxElements(winData, { skipCleanup: true });
+        win._syncBackgroundInert();
         delete el._returnFocus;
         if (shouldRestoreFocus) {
           _focusWithoutScroll(returnFocus);
